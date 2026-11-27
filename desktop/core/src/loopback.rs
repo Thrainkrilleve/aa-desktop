@@ -106,6 +106,13 @@ fn handle_stream(
     expected_state: &str,
     port: u16,
 ) -> Result<Outcome, LoopbackError> {
+    // The listener is nonblocking so accept can time out. On macOS and other
+    // BSD stacks the accepted socket inherits that flag. Linux does not.
+    // A nonblocking read returns before the browser writes the redirect and
+    // the login is aborted. Force a blocking socket, then apply the read timeout.
+    stream
+        .set_nonblocking(false)
+        .map_err(|_| LoopbackError::Io)?;
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .map_err(|_| LoopbackError::Io)?;
@@ -381,6 +388,9 @@ mod tests {
         assert!(!ignored.contains("favicon"));
 
         let mut callback = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        // The server must already be blocked in read. A nonblocking accepted
+        // socket would fail this pause on macOS.
+        std::thread::sleep(Duration::from_millis(150));
         write!(
             callback,
             "GET /callback?code=from-browser&state=state-value HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
