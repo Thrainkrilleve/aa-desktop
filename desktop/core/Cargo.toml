@@ -1,0 +1,30 @@
+[package]
+name = "aa-desktop-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Server profiles, OIDC login, keychain storage, and the tier-0 launcher client."
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+idna = "1"
+jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "stream", "charset"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+thiserror = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+unicode-script = "0.5"
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+zeroize = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+rsa = { version = "0.9", features = ["sha2"] }

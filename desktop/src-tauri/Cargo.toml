@@ -1,0 +1,21 @@
+[package]
+name = "aa-desktop"
+version = "0.1.0"
+description = "AA Desktop shell"
+edition = "2021"
+publish = false
+
+[lib]
+name = "aa_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+aa-desktop-core = { path = "../core" }
+open = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+uuid = { version = "1", features = ["serde"] }

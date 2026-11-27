@@ -1,0 +1,159 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", "Ubuntu", "Cantarell", sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  background: #10141a;
+  color: #e7edf5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  height: 100%;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  border: 1px solid #3d4c63;
+  background: #1c2633;
+  color: inherit;
+  border-radius: 8px;
+  padding: 0.45rem 0.8rem;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: #2f6f4e;
+  border-color: #3d8b62;
+}
+
+button.danger {
+  background: #6b3030;
+  border-color: #8a4040;
+}
+
+input[type="text"],
+input[type="url"] {
+  width: 100%;
+  border: 1px solid #3d4c63;
+  background: #0d1218;
+  color: inherit;
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+}
+
+.app {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  height: 100%;
+}
+
+.rail {
+  border-right: 1px solid #243140;
+  padding: 1rem;
+  background: #0c1117;
+  overflow: auto;
+}
+
+.main {
+  padding: 1.25rem 1.5rem;
+  overflow: auto;
+}
+
+h1,
+h2 {
+  font-weight: 600;
+  margin: 0 0 0.75rem;
+}
+
+h1 {
+  font-size: 1.15rem;
+}
+
+.muted {
+  color: #9aabbe;
+}
+
+.server {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin-bottom: 0.4rem;
+  background: transparent;
+}
+
+.server.active {
+  border-color: #6ea8fe;
+}
+
+.host {
+  display: block;
+  color: #9aabbe;
+  font-size: 0.85rem;
+}
+
+.banner {
+  border: 1px solid #8a6a2f;
+  background: #2a220f;
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.error {
+  border-color: #8a4040;
+  background: #2a1212;
+}
+
+.card {
+  border: 1px solid #243140;
+  border-radius: 12px;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  max-width: 42rem;
+}
+
+.row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+}
+
+label {
+  display: block;
+  margin: 0.7rem 0 0.3rem;
+}
+
+.apps button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 0.4rem;
+}
+
+.check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.8rem;
+}
+
+.check input {
+  width: auto;
+}
