@@ -1,0 +1,720 @@
+//! The core the shell calls: profiles, sign-in, and the launcher.
+
+use crate::http::{self, API_LIMIT};
+use crate::keychain::{KeychainError, OsKeychain, RefreshTokenStore};
+use crate::links;
+pub use crate::links::LauncherLinkView;
+use crate::loopback::{Loopback, LoopbackError};
+use crate::oidc::{self, Discovered, TokenError};
+use crate::profiles::{ProfileStore, ServerProfile};
+use crate::redact::redact;
+use crate::url_policy::{self, ServerOrigin};
+use crate::CoreError;
+use chrono::{DateTime, Duration, Utc};
+use reqwest::Client;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration as StdDuration;
+use url::Url;
+use uuid::Uuid;
+use zeroize::Zeroize;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerView {
+    pub id: Uuid,
+    pub display_name: String,
+    pub base_url: String,
+    pub host_unicode: String,
+    pub host_ascii: String,
+    pub mixed_script: bool,
+    pub development: bool,
+    pub created_at: DateTime<Utc>,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerPreview {
+    pub base_url: String,
+    pub host_unicode: String,
+    pub host_ascii: String,
+    pub mixed_script: bool,
+    pub development: bool,
+    pub tls: String,
+    pub client_id: String,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionView {
+    pub signed_in: bool,
+    pub persistence: String,
+    pub username: Option<String>,
+    pub main_character: Option<String>,
+    pub state_name: Option<String>,
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeConfig {
+    pub allow_http_localhost: bool,
+    pub can_enable_http_localhost: bool,
+}
+
+struct Secret(String);
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl Clone for Secret {
+    fn clone(&self) -> Self {
+        Secret(self.0.clone())
+    }
+}
+
+struct Session {
+    access_token: Secret,
+    access_expires_at: DateTime<Utc>,
+    refresh_token: Option<Secret>,
+    persistence: Persistence,
+    username: String,
+    main_character: Option<String>,
+    state_name: Option<String>,
+    warning: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+enum Persistence {
+    Keychain,
+    SessionOnly,
+}
+
+impl Persistence {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Keychain => "keychain",
+            Self::SessionOnly => "session-only",
+        }
+    }
+}
+
+pub struct App {
+    http: Client,
+    directory: std::path::PathBuf,
+    profiles: Mutex<ProfileStore>,
+    sessions: Mutex<HashMap<Uuid, Session>>,
+    links: Mutex<HashMap<Uuid, Vec<LauncherLinkView>>>,
+    discovered: Mutex<HashMap<Uuid, Discovered>>,
+    keychain: Arc<dyn RefreshTokenStore>,
+    gates: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
+    allow_http: Mutex<bool>,
+    permit_dev_switch: bool,
+    resumed: Mutex<HashSet<Uuid>>,
+}
+
+impl App {
+    pub fn load(directory: &Path) -> Result<Self, CoreError> {
+        Self::with_store(directory, Arc::new(OsKeychain), cfg!(debug_assertions))
+    }
+
+    pub fn with_store(
+        directory: &Path,
+        keychain: Arc<dyn RefreshTokenStore>,
+        permit_dev_switch: bool,
+    ) -> Result<Self, CoreError> {
+        let profiles = ProfileStore::load(directory)?;
+        let allow_http = read_dev_flag(directory);
+        Ok(Self {
+            http: http::client()?,
+            directory: directory.to_path_buf(),
+            profiles: Mutex::new(profiles),
+            sessions: Mutex::new(HashMap::new()),
+            links: Mutex::new(HashMap::new()),
+            discovered: Mutex::new(HashMap::new()),
+            keychain,
+            gates: Mutex::new(HashMap::new()),
+            allow_http: Mutex::new(allow_http),
+            permit_dev_switch,
+            resumed: Mutex::new(HashSet::new()),
+        })
+    }
+
+    pub fn runtime_config(&self) -> RuntimeConfig {
+        let allow = *self.allow_http.lock().expect("config");
+        RuntimeConfig {
+            allow_http_localhost: allow,
+            can_enable_http_localhost: self.permit_dev_switch || allow,
+        }
+    }
+
+    pub fn set_allow_http_localhost(&self, enabled: bool) -> Result<RuntimeConfig, CoreError> {
+        let mut allow = self.allow_http.lock().expect("config");
+        if enabled && !*allow && !self.permit_dev_switch {
+            return Err(CoreError::msg(
+                "development servers stay off unless you set allowHttpLocalhost to true in config.json and restart",
+            ));
+        }
+        *allow = enabled;
+        write_dev_flag(&self.directory, enabled)?;
+        Ok(RuntimeConfig {
+            allow_http_localhost: enabled,
+            can_enable_http_localhost: self.permit_dev_switch || enabled,
+        })
+    }
+
+    pub fn list_servers(&self) -> Vec<ServerView> {
+        let profiles = self.profiles.lock().expect("profiles");
+        let active = profiles.active_id();
+        profiles
+            .servers()
+            .iter()
+            .map(|server| view_server(server, active == Some(server.id)))
+            .collect()
+    }
+
+    pub async fn preview_server(&self, url: &str) -> Result<ServerPreview, CoreError> {
+        let origin = self.parse_origin(url)?;
+        let discovered = self.probe(&origin).await?;
+        Ok(preview(&origin, &discovered))
+    }
+
+    pub async fn add_server(&self, name: &str, url: &str) -> Result<ServerView, CoreError> {
+        let origin = self.parse_origin(url)?;
+        let _ = self.probe(&origin).await?;
+        let mut profiles = self.profiles.lock().expect("profiles");
+        let profile = profiles.insert(name, origin)?;
+        Ok(view_server(&profile, true))
+    }
+
+    pub fn remove_server(&self, id: Uuid) -> Result<(), CoreError> {
+        let mut profiles = self.profiles.lock().expect("profiles");
+        profiles.remove(id)?;
+        drop(profiles);
+        self.sessions.lock().expect("sessions").remove(&id);
+        self.links.lock().expect("links").remove(&id);
+        self.discovered.lock().expect("discovered").remove(&id);
+        self.resumed.lock().expect("resumed").remove(&id);
+        match self.keychain.delete(&id.to_string()) {
+            Ok(()) | Err(KeychainError::Unavailable) => Ok(()),
+            Err(KeychainError::Failed(message)) => Err(CoreError::msg(format!(
+                "the server was removed, but the keychain item could not be deleted: {message}"
+            ))),
+        }
+    }
+
+    pub async fn select_server(&self, id: Uuid) -> Result<SessionView, CoreError> {
+        {
+            let mut profiles = self.profiles.lock().expect("profiles");
+            profiles.select(id)?;
+        }
+        self.resume_active().await
+    }
+
+    pub async fn session(&self) -> Result<SessionView, CoreError> {
+        self.resume_active().await
+    }
+
+    pub async fn sign_in<F>(&self, open_browser: F) -> Result<SessionView, CoreError>
+    where
+        F: FnOnce(&Url) -> Result<(), CoreError>,
+    {
+        let profile = self.active_profile()?;
+        let base = self.allowed_base(&profile)?;
+        let discovered = oidc::discover(&self.http, &base).await?;
+        let loopback = Loopback::bind().map_err(|_| {
+            CoreError::msg("could not listen on 127.0.0.1 for the sign-in redirect")
+        })?;
+        let pending = oidc::start_login(&discovered, &loopback.redirect_uri());
+        let expected_state = pending.state.clone();
+        let wait = tokio::task::spawn_blocking(move || {
+            loopback.wait(&expected_state, StdDuration::from_secs(120))
+        });
+        open_browser(&pending.authorize_url)?;
+        let callback = wait
+            .await
+            .map_err(|_| CoreError::msg("sign-in was interrupted"))?
+            .map_err(loopback_message)?;
+        let tokens =
+            match oidc::exchange_code(&self.http, &discovered, &pending, &callback.code).await {
+                Ok(tokens) => tokens,
+                Err(TokenError::InvalidGrant) => {
+                    return Err(CoreError::msg("the authorization code was rejected"));
+                }
+                Err(TokenError::Other(error)) => return Err(error),
+            };
+        let id_token = tokens
+            .id_token
+            .as_deref()
+            .ok_or_else(|| CoreError::msg("the server did not return an ID token"))?;
+        let jwks = http::get_bytes(&self.http, &discovered.jwks, http::DISCOVERY_LIMIT).await?;
+        oidc::validate_id_token(
+            id_token,
+            &jwks,
+            &discovered.issuer,
+            &discovered.client_id,
+            Some(&pending.nonce),
+        )?;
+        self.finish_login(profile.id, &base, discovered, tokens)
+            .await
+    }
+
+    pub async fn sign_out(&self) -> Result<SessionView, CoreError> {
+        let Some(profile) = self.active_profile().ok() else {
+            return Ok(signed_out(None));
+        };
+        let session = self.sessions.lock().expect("sessions").remove(&profile.id);
+        if let Some(session) = session {
+            if let Some(refresh) = session.refresh_token.as_ref() {
+                if let Ok(discovered) = self.discovery_for(&profile).await {
+                    let _ = oidc::revoke(&self.http, &discovered, &refresh.0).await;
+                }
+            }
+        }
+        let _ = self.keychain.delete(&profile.id.to_string());
+        self.links.lock().expect("links").remove(&profile.id);
+        Ok(signed_out(None))
+    }
+
+    pub async fn launcher(&self) -> Result<Vec<LauncherLinkView>, CoreError> {
+        let profile = self.active_profile()?;
+        let base = self.allowed_base(&profile)?;
+        let _ = self.resume_active().await?;
+        let access = self.access_token(profile.id).await?;
+        let discovered = self.discovery_for(&profile).await?;
+        let bytes = http::get_authed(&self.http, &discovered.modules, &access, API_LIMIT).await?;
+        let (parsed, packages) = links::parse_modules(&base, &bytes)?;
+        if packages {
+            // Advertised packages are not installed. The links still work.
+        }
+        self.links
+            .lock()
+            .expect("links")
+            .insert(profile.id, parsed.clone());
+        Ok(parsed)
+    }
+
+    pub fn link_target(&self, id: &str) -> Result<Url, CoreError> {
+        let profile = self.active_profile()?;
+        let base = self.allowed_base(&profile)?;
+        let links = self.links.lock().expect("links");
+        let list = links
+            .get(&profile.id)
+            .ok_or_else(|| CoreError::msg("the app list has not been loaded"))?;
+        links::open_target(&base, list, id)
+    }
+
+    pub fn diagnostics(&self) -> String {
+        let profiles = self.profiles.lock().expect("profiles");
+        let sessions = self.sessions.lock().expect("sessions");
+        let mut lines = vec![
+            "aa-desktop 0.1.0".to_string(),
+            format!(
+                "development-http: {}",
+                *self.allow_http.lock().expect("config")
+            ),
+        ];
+        for server in profiles.servers() {
+            let persistence = sessions
+                .get(&server.id)
+                .map(|session| session.persistence.label())
+                .unwrap_or("signed-out");
+            lines.push(format!(
+                "{} {} {persistence}",
+                server.display_name, server.base_url
+            ));
+        }
+        redact(&lines.join("\n"))
+    }
+
+    async fn finish_login(
+        &self,
+        id: Uuid,
+        base: &Url,
+        discovered: Discovered,
+        tokens: oidc::TokenSet,
+    ) -> Result<SessionView, CoreError> {
+        let (persistence, warning) = self.persist_refresh(id, tokens.refresh_token.as_deref());
+        let me = fetch_me(&self.http, &discovered.me, &tokens.access_token).await?;
+        let mut warning = warning;
+        if tokens.refresh_token.is_none() {
+            warning = Some(
+                "the server did not issue a refresh token, so this sign-in lasts until you quit"
+                    .to_string(),
+            );
+        }
+        let session = Session {
+            access_token: Secret(tokens.access_token),
+            access_expires_at: Utc::now() + Duration::seconds(tokens.expires_in as i64),
+            refresh_token: tokens.refresh_token.map(Secret),
+            persistence,
+            username: me.0,
+            main_character: me.1,
+            state_name: me.2,
+            warning: warning.clone(),
+        };
+        let view = session_view(&session);
+        self.sessions.lock().expect("sessions").insert(id, session);
+        self.discovered
+            .lock()
+            .expect("discovered")
+            .insert(id, discovered);
+        self.resumed.lock().expect("resumed").insert(id);
+        let _ = base;
+        Ok(view)
+    }
+
+    fn persist_refresh(&self, id: Uuid, refresh: Option<&str>) -> (Persistence, Option<String>) {
+        let Some(refresh) = refresh else {
+            return (Persistence::SessionOnly, None);
+        };
+        match self.keychain.set(&id.to_string(), refresh) {
+            Ok(()) => (Persistence::Keychain, None),
+            Err(_) => (
+                Persistence::SessionOnly,
+                Some(
+                    "the OS keychain is not available, so this sign-in stays in memory until you quit"
+                        .to_string(),
+                ),
+            ),
+        }
+    }
+
+    async fn resume_active(&self) -> Result<SessionView, CoreError> {
+        let profile = match self.active_profile() {
+            Ok(profile) => profile,
+            Err(_) => return Ok(signed_out(None)),
+        };
+        {
+            let sessions = self.sessions.lock().expect("sessions");
+            if let Some(session) = sessions.get(&profile.id) {
+                return Ok(session_view(session));
+            }
+        }
+        if !self.resumed.lock().expect("resumed").insert(profile.id) {
+            return Ok(signed_out(None));
+        }
+        let refresh = match self.keychain.get(&profile.id.to_string()) {
+            Ok(value) => value,
+            Err(KeychainError::Unavailable) => {
+                return Ok(signed_out(Some(
+                    "no OS keychain is available. Sign-in lasts until you quit the app".to_string(),
+                )));
+            }
+            Err(KeychainError::Failed(_)) => {
+                return Ok(signed_out(Some(
+                    "the OS keychain could not be read. Sign in again".to_string(),
+                )));
+            }
+        };
+        let Some(refresh) = refresh else {
+            return Ok(signed_out(None));
+        };
+        let base = match self.allowed_base(&profile) {
+            Ok(base) => base,
+            Err(error) => return Ok(signed_out(Some(error.to_string()))),
+        };
+        let discovered = match oidc::discover(&self.http, &base).await {
+            Ok(discovered) => discovered,
+            Err(error) => return Ok(signed_out(Some(error.to_string()))),
+        };
+        match self
+            .apply_refresh(profile.id, &discovered, &refresh, Persistence::Keychain)
+            .await
+        {
+            Ok(view) => Ok(view),
+            Err(error) => Ok(signed_out(Some(error.to_string()))),
+        }
+    }
+
+    async fn access_token(&self, id: Uuid) -> Result<String, CoreError> {
+        let gate = self.gate(id);
+        let _guard = gate.lock().await;
+        if let Some(session) = self.sessions.lock().expect("sessions").get(&id) {
+            if session.access_expires_at > Utc::now() + Duration::seconds(15) {
+                return Ok(session.access_token.0.clone());
+            }
+        }
+        let refresh = self
+            .sessions
+            .lock()
+            .expect("sessions")
+            .get(&id)
+            .and_then(|session| session.refresh_token.as_ref().map(|token| token.0.clone()));
+        let Some(refresh) = refresh else {
+            return Err(CoreError::msg("sign in to this server"));
+        };
+        let profile = {
+            let profiles = self.profiles.lock().expect("profiles");
+            profiles
+                .servers()
+                .iter()
+                .find(|server| server.id == id)
+                .cloned()
+                .ok_or_else(|| CoreError::msg("that server is not in the list"))?
+        };
+        let discovered = self.discovery_for(&profile).await?;
+        let view = self
+            .apply_refresh(id, &discovered, &refresh, Persistence::Keychain)
+            .await?;
+        if !view.signed_in {
+            return Err(CoreError::msg("sign in to this server"));
+        }
+        self.sessions
+            .lock()
+            .expect("sessions")
+            .get(&id)
+            .map(|session| session.access_token.0.clone())
+            .ok_or_else(|| CoreError::msg("sign in to this server"))
+    }
+
+    async fn apply_refresh(
+        &self,
+        id: Uuid,
+        discovered: &Discovered,
+        refresh: &str,
+        previous: Persistence,
+    ) -> Result<SessionView, CoreError> {
+        let tokens = match oidc::refresh_tokens(&self.http, discovered, refresh).await {
+            Ok(tokens) => tokens,
+            Err(TokenError::InvalidGrant) => {
+                let _ = self.keychain.delete(&id.to_string());
+                self.sessions.lock().expect("sessions").remove(&id);
+                return Err(CoreError::msg("the saved sign-in expired. Sign in again"));
+            }
+            Err(TokenError::Other(error)) => return Err(error),
+        };
+        if let Some(id_token) = tokens.id_token.as_deref() {
+            let jwks = http::get_bytes(&self.http, &discovered.jwks, http::DISCOVERY_LIMIT).await?;
+            oidc::validate_id_token(
+                id_token,
+                &jwks,
+                &discovered.issuer,
+                &discovered.client_id,
+                None,
+            )?;
+        }
+        let new_refresh = tokens.refresh_token.as_deref().unwrap_or(refresh);
+        // Write the new refresh token before the in-memory copy replaces the old one.
+        let (persistence, warning) = match self.keychain.set(&id.to_string(), new_refresh) {
+            Ok(()) => (Persistence::Keychain, None),
+            Err(_) => (
+                Persistence::SessionOnly,
+                Some(
+                    "the OS keychain is not available, so this sign-in stays in memory until you quit"
+                        .to_string(),
+                ),
+            ),
+        };
+        let _ = previous;
+        let me = fetch_me(&self.http, &discovered.me, &tokens.access_token).await?;
+        let session = Session {
+            access_token: Secret(tokens.access_token),
+            access_expires_at: Utc::now() + Duration::seconds(tokens.expires_in as i64),
+            refresh_token: Some(Secret(new_refresh.to_string())),
+            persistence,
+            username: me.0,
+            main_character: me.1,
+            state_name: me.2,
+            warning: warning.clone(),
+        };
+        let view = session_view(&session);
+        self.sessions.lock().expect("sessions").insert(id, session);
+        self.discovered
+            .lock()
+            .expect("discovered")
+            .insert(id, discovered.clone());
+        Ok(view)
+    }
+
+    async fn discovery_for(&self, profile: &ServerProfile) -> Result<Discovered, CoreError> {
+        if let Some(discovered) = self.discovered.lock().expect("discovered").get(&profile.id) {
+            return Ok(discovered.clone());
+        }
+        let base = self.allowed_base(profile)?;
+        let discovered = oidc::discover(&self.http, &base).await?;
+        self.discovered
+            .lock()
+            .expect("discovered")
+            .insert(profile.id, discovered.clone());
+        Ok(discovered)
+    }
+
+    fn gate(&self, id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+        let mut gates = self.gates.lock().expect("gates");
+        gates
+            .entry(id)
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    }
+
+    fn active_profile(&self) -> Result<ServerProfile, CoreError> {
+        let profiles = self.profiles.lock().expect("profiles");
+        profiles
+            .active()
+            .cloned()
+            .ok_or_else(|| CoreError::msg("add an Alliance Auth server first"))
+    }
+
+    fn parse_origin(&self, url: &str) -> Result<ServerOrigin, CoreError> {
+        url_policy::parse_server_url(url, *self.allow_http.lock().expect("config"))
+    }
+
+    fn allowed_base(&self, profile: &ServerProfile) -> Result<Url, CoreError> {
+        if profile.development && !*self.allow_http.lock().expect("config") {
+            return Err(CoreError::msg(
+                "this is a development server. Enable development servers before connecting",
+            ));
+        }
+        Url::parse(&profile.base_url)
+            .map_err(|_| CoreError::msg("the saved server URL is not valid"))
+    }
+
+    async fn probe(&self, origin: &ServerOrigin) -> Result<Discovered, CoreError> {
+        let base = Url::parse(&origin.base_url)
+            .map_err(|_| CoreError::msg("the server URL is not valid"))?;
+        oidc::discover(&self.http, &base).await.map_err(|error| {
+            if origin.development {
+                error
+            } else {
+                CoreError::msg(format!(
+                    "could not verify TLS and discovery for {}: {error}",
+                    origin.host_unicode
+                ))
+            }
+        })
+    }
+}
+
+fn view_server(server: &ServerProfile, active: bool) -> ServerView {
+    ServerView {
+        id: server.id,
+        display_name: server.display_name.clone(),
+        base_url: server.base_url.clone(),
+        host_unicode: server.host_unicode.clone(),
+        host_ascii: server.host_ascii.clone(),
+        mixed_script: server.mixed_script,
+        development: server.development,
+        created_at: server.created_at,
+        active,
+    }
+}
+
+fn preview(origin: &ServerOrigin, discovered: &Discovered) -> ServerPreview {
+    let mut warnings = Vec::new();
+    if origin.mixed_script {
+        warnings.push(format!(
+            "this host mixes Unicode scripts. Check {} against {}",
+            origin.host_unicode, origin.host_ascii
+        ));
+    }
+    if origin.development {
+        warnings.push("development server, no TLS".to_string());
+    }
+    ServerPreview {
+        base_url: origin.base_url.clone(),
+        host_unicode: origin.host_unicode.clone(),
+        host_ascii: origin.host_ascii.clone(),
+        mixed_script: origin.mixed_script,
+        development: origin.development,
+        tls: if origin.development {
+            "development-no-tls".to_string()
+        } else {
+            "verified".to_string()
+        },
+        client_id: discovered.client_id.clone(),
+        warnings,
+    }
+}
+
+fn session_view(session: &Session) -> SessionView {
+    SessionView {
+        signed_in: true,
+        persistence: session.persistence.label().to_string(),
+        username: Some(session.username.clone()),
+        main_character: session.main_character.clone(),
+        state_name: session.state_name.clone(),
+        warning: session.warning.clone(),
+    }
+}
+
+fn signed_out(warning: Option<String>) -> SessionView {
+    SessionView {
+        signed_in: false,
+        persistence: "signed-out".to_string(),
+        username: None,
+        main_character: None,
+        state_name: None,
+        warning,
+    }
+}
+
+fn loopback_message(error: LoopbackError) -> CoreError {
+    let text = match error {
+        LoopbackError::Timeout => "sign-in timed out before the browser redirected back",
+        LoopbackError::Rejected | LoopbackError::WrongHost | LoopbackError::InvalidRequest => {
+            "the sign-in redirect was rejected"
+        }
+        LoopbackError::MissingCode => "the sign-in redirect did not include a code",
+        LoopbackError::ProviderDenied => "sign-in was cancelled",
+        LoopbackError::Bind | LoopbackError::Io => "the local sign-in redirect failed",
+    };
+    CoreError::msg(text)
+}
+
+async fn fetch_me(
+    http: &Client,
+    url: &Url,
+    access_token: &str,
+) -> Result<(String, Option<String>, Option<String>), CoreError> {
+    let bytes = http::get_authed(http, url, access_token, API_LIMIT).await?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| CoreError::msg("the account response was not valid"))?;
+    let username = value
+        .get("username")
+        .and_then(serde_json::Value::as_str)
+        .filter(|name| !name.is_empty() && name.len() <= 150)
+        .ok_or_else(|| CoreError::msg("the account response had no username"))?
+        .to_string();
+    let main = value
+        .pointer("/main_character/character_name")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    let state = value
+        .get("state")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_string);
+    Ok((username, main, state))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DevFlag {
+    allow_http_localhost: bool,
+}
+
+fn read_dev_flag(directory: &Path) -> bool {
+    let Ok(bytes) = fs::read(directory.join("config.json")) else {
+        return false;
+    };
+    serde_json::from_slice::<DevFlag>(&bytes)
+        .map(|flag| flag.allow_http_localhost)
+        .unwrap_or(false)
+}
+
+fn write_dev_flag(directory: &Path, enabled: bool) -> Result<(), CoreError> {
+    let bytes = serde_json::to_vec_pretty(&serde_json::json!({
+        "allowHttpLocalhost": enabled
+    }))
+    .map_err(|_| CoreError::msg("could not write config.json"))?;
+    fs::write(directory.join("config.json"), bytes)
+        .map_err(|_| CoreError::msg("could not write config.json"))
+}

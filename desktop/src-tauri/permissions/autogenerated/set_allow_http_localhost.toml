@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-allow-http-localhost"
+description = "Enables the set_allow_http_localhost command without any pre-configured scope."
+commands.allow = ["set_allow_http_localhost"]
+
+[[permission]]
+identifier = "deny-set-allow-http-localhost"
+description = "Denies the set_allow_http_localhost command without any pre-configured scope."
+commands.deny = ["set_allow_http_localhost"]

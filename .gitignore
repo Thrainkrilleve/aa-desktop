@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+.mypy_cache/
+
+# Node / frontend
+node_modules/
+desktop/dist/
+
+# Rust
+target/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+
+# OS / editor
+.DS_Store
+*.swp

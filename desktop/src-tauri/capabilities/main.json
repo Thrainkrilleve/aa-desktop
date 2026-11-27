@@ -1,0 +1,20 @@
+{
+  "identifier": "main",
+  "description": "Main window. Invoke is limited to shell commands. No filesystem, shell, HTTP, or opener plugin.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-list-servers",
+    "allow-preview-server",
+    "allow-add-server",
+    "allow-remove-server",
+    "allow-select-server",
+    "allow-runtime-config",
+    "allow-set-allow-http-localhost",
+    "allow-session",
+    "allow-sign-in",
+    "allow-sign-out",
+    "allow-launcher",
+    "allow-open-link",
+    "allow-diagnostics"
+  ]
+}

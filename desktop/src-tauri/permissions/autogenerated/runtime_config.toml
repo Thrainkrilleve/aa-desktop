@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-runtime-config"
+description = "Enables the runtime_config command without any pre-configured scope."
+commands.allow = ["runtime_config"]
+
+[[permission]]
+identifier = "deny-runtime-config"
+description = "Denies the runtime_config command without any pre-configured scope."
+commands.deny = ["runtime_config"]
