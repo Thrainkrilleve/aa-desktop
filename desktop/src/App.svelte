@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, type LauncherLink, type RuntimeConfig, type ServerPreview, type ServerView, type SessionView } from "./lib/api";
+  import { api, type LauncherLink, type ModuleView, type RuntimeConfig, type ServerPreview, type ServerView, type SessionView } from "./lib/api";
+  import PilotStats from "./PilotStats.svelte";
 
   let servers = $state<ServerView[]>([]);
   let session = $state<SessionView | null>(null);
   let links = $state<LauncherLink[]>([]);
+  let modules = $state<ModuleView[]>([]);
   let config = $state<RuntimeConfig | null>(null);
   let error = $state("");
   let busy = $state("");
@@ -16,6 +18,12 @@
   let diagnostics = $state("");
 
   const active = $derived(servers.find((server) => server.active) ?? null);
+  const pilotstats = $derived(modules.find((module) => module.id === "pilotstats") ?? null);
+
+  async function loadSignedIn() {
+    links = await api.launcher();
+    modules = await api.modules();
+  }
 
   function fail(caught: unknown) {
     error = caught instanceof Error ? caught.message : "something went wrong";
@@ -28,8 +36,9 @@
   async function refreshSession() {
     session = await api.session();
     links = [];
+    modules = [];
     if (session.signedIn) {
-      links = await api.launcher();
+      await loadSignedIn();
     }
   }
 
@@ -53,7 +62,11 @@
     try {
       session = await api.selectServer(id);
       await refreshServers();
-      links = session.signedIn ? await api.launcher() : [];
+      links = [];
+      modules = [];
+      if (session.signedIn) {
+        await loadSignedIn();
+      }
     } catch (caught) {
       fail(caught);
     } finally {
@@ -97,7 +110,11 @@
     busy = "login";
     try {
       session = await api.signIn();
-      links = session.signedIn ? await api.launcher() : [];
+      links = [];
+      modules = [];
+      if (session.signedIn) {
+        await loadSignedIn();
+      }
     } catch (caught) {
       fail(caught);
     } finally {
@@ -111,6 +128,7 @@
     try {
       session = await api.signOut();
       links = [];
+      modules = [];
     } catch (caught) {
       fail(caught);
     } finally {
@@ -291,6 +309,11 @@
             </button>
           {/each}
         </section>
+        {#if pilotstats}
+          {#key active.id}
+            <PilotStats module={pilotstats} />
+          {/key}
+        {/if}
       {/if}
     {/if}
 

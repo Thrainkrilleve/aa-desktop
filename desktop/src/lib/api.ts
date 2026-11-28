@@ -46,6 +46,55 @@ export type RuntimeConfig = {
   canEnableHttpLocalhost: boolean;
 };
 
+export type ModuleScope = { name: string; description: string; granted: boolean };
+
+export type ModuleView = {
+  id: string;
+  name: string;
+  version: string;
+  scopes: ModuleScope[];
+  enabled: boolean;
+};
+
+export type WatchState =
+  | "off"
+  | "paused"
+  | "watching"
+  | "throttled"
+  | "needs_consent"
+  | "forbidden"
+  | "signed_out"
+  | "module_off"
+  | "folder_missing"
+  | "error";
+
+export type WatchStatus = {
+  state: WatchState;
+  message: string | null;
+  lastScan: string | null;
+  retryAt: string | null;
+  sent: number;
+};
+
+export type RecentResult = {
+  file: string;
+  character: string | null;
+  result: string;
+  newLines: number | null;
+  sessionPath: string | null;
+  at: string;
+};
+
+export type WatchView = {
+  enabled: boolean;
+  includeOlder: boolean;
+  folder: string | null;
+  folderIsDefault: boolean;
+  paused: boolean;
+  status: WatchStatus;
+  recent: RecentResult[];
+};
+
 type CommandError = { message: string };
 
 function message(error: unknown): string {
@@ -84,4 +133,15 @@ export const api = {
   launcher: () => call<LauncherLink[]>("launcher"),
   openLink: (id: string) => call<void>("open_link", { id }),
   diagnostics: () => call<string>("diagnostics"),
+  modules: () => call<ModuleView[]>("modules"),
+  pilotstatsView: () => call<WatchView>("pilotstats_view"),
+  pilotstatsSetAuto: (enabled: boolean) => call<WatchView>("pilotstats_set_auto", { enabled }),
+  pilotstatsChooseFolder: () => call<WatchView>("pilotstats_choose_folder"),
+  pilotstatsDefaultFolder: () => call<WatchView>("pilotstats_default_folder"),
+  pilotstatsSetIncludeOlder: (include: boolean) =>
+    call<WatchView>("pilotstats_set_include_older", { include }),
+  pilotstatsSetPaused: (paused: boolean) => call<WatchView>("pilotstats_set_paused", { paused }),
+  pilotstatsOpenSession: (path: string) => call<void>("pilotstats_open_session", { path }),
+  autostartEnabled: () => call<boolean>("autostart_enabled"),
+  setAutostart: (enabled: boolean) => call<boolean>("set_autostart", { enabled }),
 };

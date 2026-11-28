@@ -157,3 +157,22 @@ label {
 .check input {
   width: auto;
 }
+
+.results {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.results li {
+  align-items: center;
+  border-top: 1px solid rgba(127, 127, 127, 0.25);
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 6px 0;
+}
+
+.results li span:first-child {
+  font-weight: 600;
+}

@@ -489,6 +489,20 @@ impl App {
         links::open_target(&base, list, id)
     }
 
+    /// The active server's id, if one is selected.
+    pub fn active_server(&self) -> Option<Uuid> {
+        self.profiles.lock().expect("profiles").active_id()
+    }
+
+    /// A page on the active server, for a site path the core itself got from
+    /// the server (a Pilot Stats session page). Same rules as launcher links:
+    /// one-slash path on the server's own origin.
+    pub fn site_url(&self, path: &str) -> Result<Url, CoreError> {
+        let profile = self.active_profile()?;
+        let base = self.allowed_base(&profile)?;
+        url_policy::resolve_app_path(&base, path)
+    }
+
     pub fn diagnostics(&self) -> String {
         let profiles = self.profiles.lock().expect("profiles");
         let sessions = self.sessions.lock().expect("sessions");

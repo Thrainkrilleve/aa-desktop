@@ -1,6 +1,6 @@
 {
   "identifier": "main",
-  "description": "Main window. Invoke is limited to shell commands. No filesystem, shell, HTTP, or opener plugin.",
+  "description": "Main window. Invoke is limited to shell commands. No filesystem, shell, HTTP, dialog, or opener plugin, and no plugin permission at all.",
   "windows": ["main"],
   "permissions": [
     "allow-list-servers",
@@ -15,6 +15,16 @@
     "allow-sign-out",
     "allow-launcher",
     "allow-open-link",
-    "allow-diagnostics"
+    "allow-diagnostics",
+    "allow-modules",
+    "allow-pilotstats-view",
+    "allow-pilotstats-set-auto",
+    "allow-pilotstats-choose-folder",
+    "allow-pilotstats-default-folder",
+    "allow-pilotstats-set-include-older",
+    "allow-pilotstats-set-paused",
+    "allow-pilotstats-open-session",
+    "allow-autostart-enabled",
+    "allow-set-autostart"
   ]
 }

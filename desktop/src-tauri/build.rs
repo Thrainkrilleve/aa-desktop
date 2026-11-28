@@ -1,7 +1,8 @@
 fn main() {
     // Commands are not granted to every window. The capability file names
-    // the ones the main shell may call. There is no fs, shell, http, or
-    // opener permission.
+    // the ones the main shell may call. There is no fs, shell, http, dialog,
+    // or opener permission, and the autostart plugin's own commands are not
+    // granted either; the shell reaches it through set_autostart.
     let attributes =
         tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "list_servers",
@@ -17,6 +18,16 @@ fn main() {
             "launcher",
             "open_link",
             "diagnostics",
+            "modules",
+            "pilotstats_view",
+            "pilotstats_set_auto",
+            "pilotstats_choose_folder",
+            "pilotstats_default_folder",
+            "pilotstats_set_include_older",
+            "pilotstats_set_paused",
+            "pilotstats_open_session",
+            "autostart_enabled",
+            "set_autostart",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }
