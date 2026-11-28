@@ -50,6 +50,10 @@ pub enum HeaderRead {
 /// Read a header from the first bytes of a file, the same way Pilot Stats
 /// does (first six lines), and also require the `Gamelog` title line so chat
 /// logs and other text files are never sent.
+///
+/// The header sits between two lines of dashes. Once both are written the
+/// header is complete: a log the client wrote before a character was picked
+/// has a title and `Session Started:` but no `Listener:`, and never gets one.
 pub fn parse_header(bytes: &[u8]) -> HeaderRead {
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     let text = String::from_utf8_lossy(bytes);
@@ -57,9 +61,17 @@ pub fn parse_header(bytes: &[u8]) -> HeaderRead {
     let mut title = false;
     let mut character = None;
     let mut session_started = None;
-    for line in text.lines().take(HEADER_LINES) {
+    let mut rules = 0;
+    // Only lines ending in a newline count; the last one may be half-written.
+    for line in text
+        .split_inclusive('\n')
+        .filter(|line| line.ends_with('\n'))
+        .take(HEADER_LINES)
+    {
         let line = line.trim();
-        if line == "Gamelog" {
+        if line.len() >= 10 && line.bytes().all(|b| b == b'-') {
+            rules += 1;
+        } else if line == "Gamelog" {
             title = true;
         } else if let Some(value) = line.strip_prefix("Listener:") {
             let value = value.trim();
@@ -78,7 +90,9 @@ pub fn parse_header(bytes: &[u8]) -> HeaderRead {
             character,
             session_started,
         }),
-        _ if complete_lines < HEADER_LINES && bytes.len() < HEADER_BYTES => HeaderRead::Incomplete,
+        _ if rules < 2 && complete_lines < HEADER_LINES && bytes.len() < HEADER_BYTES => {
+            HeaderRead::Incomplete
+        }
         _ => HeaderRead::NotGamelog,
     }
 }
@@ -517,6 +531,18 @@ mod tests {
         assert_eq!(parse_header(text.as_bytes()), HeaderRead::NotGamelog);
         let big = vec![b'x'; HEADER_BYTES];
         assert_eq!(parse_header(&big), HeaderRead::NotGamelog);
+    }
+
+    #[test]
+    fn a_log_from_before_character_select_is_not_a_gamelog() {
+        // The client writes this at start-up, before a character is picked.
+        let launcher = "------------------------------------------------------------\r\n  Gamelog\r\n  Session Started: 2026.10.11 19:55:24\r\n------------------------------------------------------------\r\n";
+        assert_eq!(parse_header(launcher.as_bytes()), HeaderRead::NotGamelog);
+        // Until the closing line is written, it may still get a Listener.
+        let partial = "------------------------------------------------------------\r\n  Gamelog\r\n  Session Started: 2026.10.11 19:55:24\r\n";
+        assert_eq!(parse_header(partial.as_bytes()), HeaderRead::Incomplete);
+        let half_line = format!("{partial}  Listener: Exam");
+        assert_eq!(parse_header(half_line.as_bytes()), HeaderRead::Incomplete);
     }
 
     #[test]
