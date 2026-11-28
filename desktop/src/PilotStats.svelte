@@ -65,7 +65,7 @@
     }
   });
 
-  async function run(label: string, action: () => Promise<WatchView>) {
+  async function run(label: string, action: () => Promise<WatchView>, input?: HTMLInputElement) {
     error = "";
     busy = label;
     try {
@@ -75,6 +75,13 @@
       await refresh();
     } finally {
       busy = "";
+      // A checkbox the user clicked keeps its own state if the change failed
+      // and the value did not change; put it back to what the core says.
+      if (input && view) {
+        input.checked = label === "older" ? view.includeOlder : view.enabled;
+      }
+      // The watcher scans right after a change; show its new status.
+      setTimeout(refresh, 1500);
     }
   }
 
@@ -118,7 +125,10 @@
       type="checkbox"
       checked={view?.enabled ?? false}
       disabled={busy !== ""}
-      onchange={(event) => run("auto", () => api.pilotstatsSetAuto(event.currentTarget.checked))}
+      onchange={(event) => {
+        const input = event.currentTarget;
+        run("auto", () => api.pilotstatsSetAuto(input.checked), input);
+      }}
     />
     <span>Upload my combat logs automatically</span>
   </label>
@@ -146,7 +156,10 @@
       <input
         type="checkbox"
         checked={view.includeOlder}
-        onchange={(event) => run("older", () => api.pilotstatsSetIncludeOlder(event.currentTarget.checked))}
+        onchange={(event) => {
+          const input = event.currentTarget;
+          run("older", () => api.pilotstatsSetIncludeOlder(input.checked), input);
+        }}
       />
       <span>Include logs older than 7 days</span>
     </label>
