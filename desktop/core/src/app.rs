@@ -489,6 +489,20 @@ impl App {
         links::open_target(&base, list, id)
     }
 
+    /// The active server's id, if one is selected.
+    pub fn active_server(&self) -> Option<Uuid> {
+        self.profiles.lock().expect("profiles").active_id()
+    }
+
+    /// A page on the active server, for a site path the core itself got from
+    /// the server (a Pilot Stats session page). Same rules as launcher links:
+    /// one-slash path on the server's own origin.
+    pub fn site_url(&self, path: &str) -> Result<Url, CoreError> {
+        let profile = self.active_profile()?;
+        let base = self.allowed_base(&profile)?;
+        url_policy::resolve_app_path(&base, path)
+    }
+
     pub fn diagnostics(&self) -> String {
         let profiles = self.profiles.lock().expect("profiles");
         let sessions = self.sessions.lock().expect("sessions");
@@ -756,7 +770,7 @@ impl App {
         Ok((links, modules))
     }
 
-    fn profile(&self, id: Uuid) -> Result<ServerProfile, CoreError> {
+    pub(crate) fn profile(&self, id: Uuid) -> Result<ServerProfile, CoreError> {
         let profiles = self.profiles.lock().expect("profiles");
         profiles
             .servers()
@@ -812,13 +826,20 @@ impl App {
                 "this is a development server. Enable development servers before connecting",
             ));
         }
-        Url::parse(&profile.base_url)
-            .map_err(|_| CoreError::msg("the saved server URL is not valid"))
+        let base = Url::parse(&profile.base_url)
+            .map_err(|_| CoreError::msg("the saved server URL is not valid"))?;
+        if profile.development {
+            check_dev_loopback(&base)?;
+        }
+        Ok(base)
     }
 
     async fn probe(&self, origin: &ServerOrigin) -> Result<Discovered, CoreError> {
         let base = Url::parse(&origin.base_url)
             .map_err(|_| CoreError::msg("the server URL is not valid"))?;
+        if origin.development {
+            check_dev_loopback(&base)?;
+        }
         oidc::discover(&self.http, &base).await.map_err(|error| {
             if origin.development {
                 error
@@ -829,6 +850,19 @@ impl App {
                 ))
             }
         })
+    }
+}
+
+/// A development (http) server must be on this machine.
+fn check_dev_loopback(base: &Url) -> Result<(), CoreError> {
+    let host = base.host_str().unwrap_or("");
+    let port = base.port_or_known_default().unwrap_or(80);
+    if url_policy::dev_host_is_loopback(host, port) {
+        Ok(())
+    } else {
+        Err(CoreError::msg(
+            "a development server must resolve to this computer (127.0.0.1 or ::1) only",
+        ))
     }
 }
 

@@ -15,7 +15,15 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 aa-desktop-core = { path = "../core" }
 open = "5"
+# Native folder picker, run from Rust. No dialog plugin, so the webview gets no
+# dialog commands or injected script.
+rfd = { version = "0.17", default-features = false, features = ["gtk3", "common-controls-v6"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["sync", "time"] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+url = "2"
 uuid = { version = "1", features = ["serde"] }

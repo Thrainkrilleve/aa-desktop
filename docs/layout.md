@@ -40,10 +40,43 @@ Profiles are `servers.json` in the app config directory: display name, origin, a
   - Bodies are JSON or one multipart file, capped at 32 MiB.
 - None of this is a webview command yet. The shell gets narrow commands for it with the Pilot Stats panel.
 
+## Gamelog watcher
+
+| Path | Role |
+| --- | --- |
+| `desktop/core/src/gamelog.rs` | Gamelog header, folder listing, the per-file decision, `watcher.json` and `gamelogs.json`. No network. |
+| `desktop/core/src/watcher.rs` | `GamelogWatcher`: scans every 60 s (or when woken) and uploads through `App::module_request` to `pilotstats/upload`. |
+
+- **Folder.** The default is the OS Documents folder's `EVE/logs/Gamelogs`, which follows a OneDrive redirect on Windows. On Linux, the Steam / Proton prefix for EVE (app 8500) is tried too. The user can pick another folder; the shell does that with a native dialog run from Rust. Only plain `.txt` files directly in the folder are read: no subfolders, symlinks, or odd names.
+- **What is sent.**
+  - The header must have the `Gamelog` title and a `Listener:` that is one of the user's characters (from `pilotstats/characters`, re-fetched every 10 minutes or after `not_owned`).
+  - A log the client wrote before character select has no `Listener:` and is never sent.
+  - A file is sent when it is new, grew, or shrank since the last result. Files over 25 MiB are not sent.
+  - Logs last written over 7 days ago are skipped unless "include older logs" is on.
+  - At most 25 uploads per scan, one at a time, each reading only the bytes that existed when the folder was listed.
+- **Stops.**
+  - 429: waits for `Retry-After`.
+  - A missing scope: the user approves again.
+  - A missing permission, sign-out, the module turned off, or a missing folder.
+  - In each case the status says which, and the next scan tries again where that makes sense.
+- **On disk.**
+  - `watcher.json`: per server, on/off, the folder, and "include older".
+  - `gamelogs.json`: per server, file name → size, character and last result, plus the last 50 results.
+  - Neither holds log text or tokens; both writers refuse token-looking content. File names read back from disk are checked before they are used as paths.
+
+## Releases and updates
+
+| Path | Role |
+| --- | --- |
+| `desktop/src-tauri/src/updates.rs` | Update check (start + every 6 h) and install after the user clicks. Signature checked against the current key, then the next. No updater commands for the window. |
+| `.github/workflows/release.yml` | On a `v*` tag, in the protected `release` environment: build installers, sign update files, publish with `latest.json` to the public releases repository. |
+| `scripts/make_latest_json.py` | Collects the bundles under space-free names and writes `latest.json`. |
+| `docs/release.md` | Key generation, the releases repository, the environment, and code signing. |
+
 ## Seams left for later phases
 
 - Signed `.aamod` packages: `desktop/core/src/packages.rs` (`PackageInstall`) and `registered_packages()` on the bridge. Discovery sets `signature_enforced` to false. If a server sends `true`, this client refuses the document instead of skipping the check.
 - Tier 1 declarative manifests and tier 2 Python adapters: `bridge/aa_desktop_bridge/adapters.py`. The launcher only emits `kind: "link"`.
-- Wormhole sidecar, notifications polling, and the updater are not in this phase. The core does not spawn another process.
+- Wormhole sidecar and notifications polling are not built yet. The core does not spawn another process.
 
 Module webviews are not created. The shell is one window.

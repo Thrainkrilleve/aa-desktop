@@ -57,11 +57,14 @@ These steps assume a local Alliance Auth 5.5 with `allianceauth-oidc-provider` m
    path("", include("aa_desktop_bridge.urls")),
    ```
 
-2. Register the scope. Merge this into the existing `OAUTH2_PROVIDER["SCOPES"]` map; do not replace scopes the provider already uses:
+2. Register the scopes. Merge these into the existing `OAUTH2_PROVIDER["SCOPES"]` map; do not replace scopes the provider already uses. The app signs in with `openid profile offline_access desktop.core`, so `offline_access` must be registered too if your provider does not list it yet; otherwise the browser sign-in fails with an invalid scope:
 
    ```python
+   "offline_access": "Stay signed in to AA Desktop",
    "desktop.core": "See your Alliance Auth account and open apps you can already access.",
    ```
+
+   Each module adds its own scope (for example Pilot Stats' `desktop.pilotstats.upload`); `python manage.py desktop_modules` lists any that are missing.
 
 3. Create one **public** OAuth application in the Alliance Auth admin (django-oauth-toolkit):
 
@@ -80,7 +83,7 @@ These steps assume a local Alliance Auth 5.5 with `allianceauth-oidc-provider` m
 
 4. Confirm `GET /api/desktop/v1/discovery` on the Alliance Auth origin returns `client_id`, `signature_enforced: false`, and paths that start with `/`. It must not echo the request host.
 
-5. Build and run the shell (`npm run tauri dev` from `desktop/`). For `http://127.0.0.1` only, turn on **Development servers** in a debug build, or set `allowHttpLocalhost` to `true` in the app's `config.json` and restart. A release build will not turn that flag on from the UI. `https://` servers do not need it.
+5. Build and run the shell (`npm run tauri dev` from `desktop/`). For `http://127.0.0.1`, `http://localhost`, or an `http://<name>.localhost` host that resolves only to this computer, turn on **Development servers** in a debug build, or set `allowHttpLocalhost` to `true` in the app's `config.json` and restart. A release build will not turn that flag on from the UI. `https://` servers do not need it.
 
 6. Add the server by its origin (`http://127.0.0.1:8000` or `https://auth.example.com`). The app fetches discovery and, for https, requires a certificate the system trust store accepts. There is no control to ignore a bad certificate.
 

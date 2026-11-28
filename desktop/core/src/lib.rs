@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod app;
+mod gamelog;
 mod http;
 mod keychain;
 mod links;
@@ -20,13 +21,16 @@ mod pkce;
 mod profiles;
 mod redact;
 mod url_policy;
+mod watcher;
 
 pub use app::{App, LauncherLinkView, RuntimeConfig, ServerPreview, ServerView, SessionView};
+pub use gamelog::RecentResult;
 pub use keychain::{KeychainError, OsKeychain, RefreshTokenStore};
 pub use modules::{
     ModuleBody, ModuleError, ModuleMethod, ModuleResponse, ModuleScopeView, ModuleView,
 };
 pub use packages::PackageInstall;
+pub use watcher::{GamelogWatcher, WatchState, WatchStatus, WatchView, SCAN_INTERVAL};
 
 #[cfg(test)]
 mod flow;

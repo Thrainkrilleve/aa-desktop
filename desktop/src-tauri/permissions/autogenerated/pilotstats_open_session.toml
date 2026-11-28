@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pilotstats-open-session"
+description = "Enables the pilotstats_open_session command without any pre-configured scope."
+commands.allow = ["pilotstats_open_session"]
+
+[[permission]]
+identifier = "deny-pilotstats-open-session"
+description = "Denies the pilotstats_open_session command without any pre-configured scope."
+commands.deny = ["pilotstats_open_session"]

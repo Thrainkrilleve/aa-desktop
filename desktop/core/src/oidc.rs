@@ -87,7 +87,19 @@ pub async fn discover(http: &Client, base: &Url) -> Result<Discovered, CoreError
             bridge.issuer_path.trim_end_matches('/')
         ),
     )?;
-    let metadata_bytes = http::get_bytes(http, &metadata_url, DISCOVERY_LIMIT).await?;
+    // Alliance Auth's OIDC provider serves the document at the path with a
+    // trailing slash and redirects the spec form to it. Redirects stay
+    // refused; the same-origin slash form is tried instead.
+    let metadata_bytes = match http::get_bytes(http, &metadata_url, DISCOVERY_LIMIT).await {
+        Ok(bytes) => bytes,
+        Err(first) => {
+            let mut with_slash = metadata_url.clone();
+            with_slash.set_path(&format!("{}/", metadata_url.path()));
+            http::get_bytes(http, &with_slash, DISCOVERY_LIMIT)
+                .await
+                .map_err(|_| first)?
+        }
+    };
     let metadata: OidcMetadata = serde_json::from_slice(&metadata_bytes)
         .map_err(|_| CoreError::msg("the OpenID configuration was not valid"))?;
     let authorize = same_origin_url(base, &metadata.authorization_endpoint)?;

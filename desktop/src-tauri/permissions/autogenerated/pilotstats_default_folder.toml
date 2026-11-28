@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pilotstats-default-folder"
+description = "Enables the pilotstats_default_folder command without any pre-configured scope."
+commands.allow = ["pilotstats_default_folder"]
+
+[[permission]]
+identifier = "deny-pilotstats-default-folder"
+description = "Denies the pilotstats_default_folder command without any pre-configured scope."
+commands.deny = ["pilotstats_default_folder"]

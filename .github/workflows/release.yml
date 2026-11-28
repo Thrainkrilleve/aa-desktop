@@ -1,0 +1,152 @@
+name: Release
+
+# Pushing a tag "v<version>" (matching desktop/src-tauri/tauri.conf.json)
+# builds the installers, signs the update files, and publishes them with
+# latest.json to the public releases repository. Setup: docs/release.md.
+#
+# Both jobs run in the "release" environment. Protect it with a required
+# reviewer, so nothing is signed or published until the owner approves the
+# run. The signing key and the releases-repo token live only there.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    environment: release
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+            bundles: nsis
+          - platform: linux
+            os: ubuntu-22.04
+            bundles: appimage,deb
+          - platform: macos
+            os: macos-latest
+            bundles: app,dmg
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches the app version
+        run: |
+          VERSION=$(python3 -c "import json; print(json.load(open('desktop/src-tauri/tauri.conf.json'))['version'])")
+          if [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match tauri.conf.json version ${VERSION} (expected v${VERSION})."
+            exit 1
+          fi
+      - name: Check the release settings are present
+        env:
+          UPDATE_URL: ${{ vars.AA_DESKTOP_UPDATE_URL }}
+          PUBKEY: ${{ vars.AA_DESKTOP_UPDATER_PUBKEY }}
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          case "$UPDATE_URL" in https://*) ;; *) echo "::error::Set the AA_DESKTOP_UPDATE_URL variable (https) on the release environment."; exit 1;; esac
+          [ -n "$PUBKEY" ] || { echo "::error::Set the AA_DESKTOP_UPDATER_PUBKEY variable on the release environment."; exit 1; }
+          [ "$HAS_KEY" = "true" ] || { echo "::error::Set the TAURI_SIGNING_PRIVATE_KEY secret on the release environment."; exit 1; }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Linux packages for the keychain crate and the webview
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libdbus-1-dev pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Install frontend dependencies
+        working-directory: desktop
+        run: npm ci --ignore-scripts
+      - name: Release build config
+        env:
+          WINDOWS_SIGN_COMMAND: ${{ vars.WINDOWS_SIGN_COMMAND }}
+          PUBKEY: ${{ vars.AA_DESKTOP_UPDATER_PUBKEY }}
+        run: |
+          # Updater files (.sig) are signed with TAURI_SIGNING_PRIVATE_KEY.
+          # Authenticode is off for the first test round: SmartScreen will
+          # warn. To turn it on, set WINDOWS_SIGN_COMMAND (see
+          # docs/release.md); Tauri runs it on each binary before the
+          # updater signature is made.
+          python3 - <<'PY'
+          import json, os
+          # The bundler checks each .sig against this public key.
+          config = {
+              "bundle": {"createUpdaterArtifacts": True},
+              "plugins": {"updater": {"pubkey": os.environ["PUBKEY"].strip()}},
+          }
+          command = os.environ.get("WINDOWS_SIGN_COMMAND", "").strip()
+          if command:
+              config["bundle"]["windows"] = {"signCommand": command}
+          open("desktop/release.conf.json", "w").write(json.dumps(config))
+          PY
+      - name: Build
+        working-directory: desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          AA_DESKTOP_UPDATE_URL: ${{ vars.AA_DESKTOP_UPDATE_URL }}
+          AA_DESKTOP_UPDATER_PUBKEY: ${{ vars.AA_DESKTOP_UPDATER_PUBKEY }}
+          AA_DESKTOP_UPDATER_PUBKEY_NEXT: ${{ vars.AA_DESKTOP_UPDATER_PUBKEY_NEXT }}
+        run: npm run tauri build -- --bundles ${{ matrix.bundles }} --config release.conf.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.platform }}
+          path: desktop/target/release/bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to the releases repository
+    needs: build
+    environment: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: bundles-raw
+      - name: Arrange bundles by platform
+        run: |
+          mkdir -p bundles
+          for platform in windows linux macos; do
+            mv "bundles-raw/bundle-$platform" "bundles/$platform"
+          done
+      - name: Release notes from the tag message
+        run: |
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.txt
+          [ -s notes.txt ] || echo "AA Desktop ${GITHUB_REF_NAME#v}" > notes.txt
+      - name: Collect files and write latest.json
+        env:
+          RELEASES_REPO: ${{ vars.AA_DESKTOP_RELEASES_REPO }}
+        run: |
+          python3 scripts/make_latest_json.py \
+            --version "${GITHUB_REF_NAME#v}" --tag "$GITHUB_REF_NAME" \
+            --repo "$RELEASES_REPO" --notes-file notes.txt \
+            --input bundles --output release
+          (cd release && sha256sum * > SHA256SUMS)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.AA_DESKTOP_RELEASES_TOKEN }}
+          RELEASES_REPO: ${{ vars.AA_DESKTOP_RELEASES_REPO }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --repo "$RELEASES_REPO" \
+            --title "AA Desktop ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.txt

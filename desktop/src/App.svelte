@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { api, type LauncherLink, type RuntimeConfig, type ServerPreview, type ServerView, type SessionView } from "./lib/api";
+  import { onDestroy, onMount } from "svelte";
+  import { api, type LauncherLink, type ModuleView, type RuntimeConfig, type ServerPreview, type ServerView, type SessionView, type UpdateView } from "./lib/api";
+  import PilotStats from "./PilotStats.svelte";
 
   let servers = $state<ServerView[]>([]);
   let session = $state<SessionView | null>(null);
   let links = $state<LauncherLink[]>([]);
+  let modules = $state<ModuleView[]>([]);
   let config = $state<RuntimeConfig | null>(null);
   let error = $state("");
   let busy = $state("");
@@ -14,8 +16,16 @@
   let preview = $state<ServerPreview | null>(null);
   let confirmRemove = $state(false);
   let diagnostics = $state("");
+  let update = $state<UpdateView | null>(null);
+  let updateTimer: ReturnType<typeof setInterval> | undefined;
 
   const active = $derived(servers.find((server) => server.active) ?? null);
+  const pilotstats = $derived(modules.find((module) => module.id === "pilotstats") ?? null);
+
+  async function loadSignedIn() {
+    links = await api.launcher();
+    modules = await api.modules();
+  }
 
   function fail(caught: unknown) {
     error = caught instanceof Error ? caught.message : "something went wrong";
@@ -28,12 +38,43 @@
   async function refreshSession() {
     session = await api.session();
     links = [];
+    modules = [];
     if (session.signedIn) {
-      links = await api.launcher();
+      await loadSignedIn();
+    }
+  }
+
+  async function refreshUpdate() {
+    try {
+      update = await api.updateStatus();
+    } catch {
+      update = null;
+    }
+  }
+
+  async function checkUpdate() {
+    error = "";
+    try {
+      update = await api.updateCheck();
+    } catch (caught) {
+      fail(caught);
+    }
+  }
+
+  async function installUpdate() {
+    error = "";
+    try {
+      await api.updateInstall();
+    } catch (caught) {
+      fail(caught);
+      await refreshUpdate();
     }
   }
 
   onMount(async () => {
+    await refreshUpdate();
+    // The core checks on its own every few hours; this only re-reads it.
+    updateTimer = setInterval(refreshUpdate, 60_000);
     try {
       config = await api.runtimeConfig();
       await refreshServers();
@@ -47,13 +88,23 @@
     }
   });
 
+  onDestroy(() => {
+    if (updateTimer) {
+      clearInterval(updateTimer);
+    }
+  });
+
   async function select(id: string) {
     error = "";
     busy = "select";
     try {
       session = await api.selectServer(id);
       await refreshServers();
-      links = session.signedIn ? await api.launcher() : [];
+      links = [];
+      modules = [];
+      if (session.signedIn) {
+        await loadSignedIn();
+      }
     } catch (caught) {
       fail(caught);
     } finally {
@@ -97,7 +148,11 @@
     busy = "login";
     try {
       session = await api.signIn();
-      links = session.signedIn ? await api.launcher() : [];
+      links = [];
+      modules = [];
+      if (session.signedIn) {
+        await loadSignedIn();
+      }
     } catch (caught) {
       fail(caught);
     } finally {
@@ -111,6 +166,7 @@
     try {
       session = await api.signOut();
       links = [];
+      modules = [];
     } catch (caught) {
       fail(caught);
     } finally {
@@ -188,11 +244,38 @@
         <span>Development servers (localhost only)</span>
       </label>
     {/if}
+    {#if update}
+      <p class="muted version">
+        AA Desktop {update.currentVersion}
+        {#if update.enabled}
+          <button onclick={checkUpdate} disabled={update.installing}>Check for updates</button>
+        {:else}
+          <br />This build does not update itself.
+        {/if}
+      </p>
+    {/if}
   </aside>
 
   <main class="main">
     {#if error}
       <div class="banner error">{error}</div>
+    {/if}
+
+    {#if update?.available}
+      <section class="card">
+        <h2>AA Desktop {update.available} is available</h2>
+        {#if update.notes}
+          <pre class="notes">{update.notes}</pre>
+        {/if}
+        <p class="muted">The download is checked against this app's signing key before it installs. The app restarts afterwards.</p>
+        <div class="row">
+          <button class="primary" onclick={installUpdate} disabled={update.installing}>
+            {update.installing ? "Installing…" : "Install and restart"}
+          </button>
+        </div>
+      </section>
+    {:else if update?.error}
+      <div class="banner">{update.error}</div>
     {/if}
 
     {#if showAdd}
@@ -291,6 +374,11 @@
             </button>
           {/each}
         </section>
+        {#if pilotstats}
+          {#key active.id}
+            <PilotStats module={pilotstats} />
+          {/key}
+        {/if}
       {/if}
     {/if}
 

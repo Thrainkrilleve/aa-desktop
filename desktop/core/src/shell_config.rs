@@ -21,6 +21,10 @@ fn shell_csp_and_capabilities_stay_minimal() {
         "shell:",
         "http:",
         "opener:",
+        "dialog:",
+        "autostart:",
+        "single-instance:",
+        "updater:",
         "$home",
         "**",
         "core:default",
@@ -35,4 +39,6 @@ fn shell_csp_and_capabilities_stay_minimal() {
     assert!(!cargo.contains("tauri-plugin-shell"));
     assert!(!cargo.contains("tauri-plugin-http"));
     assert!(!cargo.contains("tauri-plugin-opener"));
+    // The folder picker runs from Rust (rfd); no dialog plugin for the webview.
+    assert!(!cargo.contains("tauri-plugin-dialog"));
 }

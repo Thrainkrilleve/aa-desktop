@@ -1,22 +1,69 @@
-//! Tauri shell. Network, tokens, and the keychain stay in `aa-desktop-core`.
+//! Tauri shell. Network, tokens, the keychain, and the Gamelog folder stay in
+//! `aa-desktop-core`.
+//!
+//! Closing the window keeps the app (and automatic uploads) running in the
+//! tray; the tray's Quit stops it. A second launch focuses the running copy,
+//! so two watchers never upload the same logs. Started by the OS at sign-in
+//! ("start with Windows", off by default), the app opens in the tray only.
 
 #![forbid(unsafe_code)]
 
 mod commands;
+mod tray;
+mod updates;
 
-use aa_desktop_core::App;
-use tauri::Manager;
+use aa_desktop_core::{App, GamelogWatcher};
+use std::sync::Arc;
+use tauri::{Manager, WindowEvent};
+
+/// Passed by the OS autostart entry; the app then starts hidden in the tray.
+pub const BACKGROUND_ARG: &str = "--background";
 
 pub fn run() {
     tauri::Builder::default()
+        // Must be registered first, so a second copy exits before it does
+        // anything else.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main(app);
+        }))
+        // Updates are checked and installed from Rust (updates.rs); none of the
+        // plugin's own commands are granted to the window.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![BACKGROUND_ARG]),
+        ))
         .setup(|app| {
-            let directory = app
+            let config = app
                 .path()
                 .app_config_dir()
                 .map_err(|error| error.to_string())?;
-            let core = App::load(&directory).map_err(|error| error.to_string())?;
-            app.manage(core);
+            let data = app
+                .path()
+                .app_data_dir()
+                .map_err(|error| error.to_string())?;
+            let core = Arc::new(App::load(&config).map_err(|error| error.to_string())?);
+            let watcher = GamelogWatcher::new(Arc::clone(&core), &data);
+            app.manage(Arc::clone(&core));
+            app.manage(Arc::clone(&watcher));
+            tauri::async_runtime::spawn(watcher.run());
+            tray::build(app.handle())?;
+            updates::init(app.handle());
+            if std::env::args().any(|arg| arg == BACKGROUND_ARG) {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    // Keep running in the tray; Quit is in the tray menu.
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_servers,
@@ -32,6 +79,19 @@ pub fn run() {
             commands::launcher,
             commands::open_link,
             commands::diagnostics,
+            commands::modules,
+            commands::pilotstats_view,
+            commands::pilotstats_set_auto,
+            commands::pilotstats_choose_folder,
+            commands::pilotstats_default_folder,
+            commands::pilotstats_set_include_older,
+            commands::pilotstats_set_paused,
+            commands::pilotstats_open_session,
+            commands::autostart_enabled,
+            commands::set_autostart,
+            commands::update_status,
+            commands::update_check,
+            commands::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("AA Desktop failed to start");
