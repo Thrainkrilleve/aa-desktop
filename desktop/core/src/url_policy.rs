@@ -1,9 +1,12 @@
 //! Server URL rules.
 //!
-//! HTTPS only. `http://127.0.0.1`, `http://[::1]`, and `http://localhost` are
-//! accepted only while the development-server switch is on. The switch is
-//! off by default. There is no "ignore certificate" option; TLS failures
-//! surface as connection errors from the HTTP client.
+//! HTTPS only. `http://127.0.0.1`, `http://[::1]`, `http://localhost`, and
+//! `http://<name>.localhost` are accepted only while the development-server
+//! switch is on. The switch is off by default. A `.localhost` name (RFC 6761
+//! reserves it for loopback) is used only while every address it resolves to
+//! is a loopback address; see [`dev_host_is_loopback`]. There is no "ignore
+//! certificate" option; TLS failures surface as connection errors from the
+//! HTTP client.
 
 use crate::CoreError;
 use idna::domain_to_unicode;
@@ -101,13 +104,57 @@ pub fn parse_server_url(
 }
 
 fn is_dev_host(host: &str) -> bool {
-    if host.eq_ignore_ascii_case("localhost") {
+    if host.eq_ignore_ascii_case("localhost") || is_localhost_name(host) {
         return true;
     }
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     match bare.parse::<IpAddr>() {
         Ok(IpAddr::V4(ip)) => ip.octets() == [127, 0, 0, 1],
         Ok(IpAddr::V6(ip)) => ip.is_loopback(),
+        Err(_) => false,
+    }
+}
+
+/// `<labels>.localhost`, letters, digits and hyphens only.
+fn is_localhost_name(host: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    let Some(prefix) = lower.strip_suffix(".localhost") else {
+        return false;
+    };
+    !prefix.is_empty()
+        && lower.len() <= 253
+        && prefix.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+/// For a development server: `true` when `host` is a loopback address, or
+/// `localhost`, or a `.localhost` name whose every resolved address is a
+/// loopback address. A `.localhost` name that does not resolve, or resolves
+/// to anything else, is refused.
+pub fn dev_host_is_loopback(host: &str, port: u16) -> bool {
+    use std::net::ToSocketAddrs;
+
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = bare.parse::<IpAddr>() {
+        return ip.is_loopback();
+    }
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    if !is_localhost_name(host) {
+        return false;
+    }
+    match (bare, port).to_socket_addrs() {
+        Ok(addresses) => {
+            let addresses: Vec<_> = addresses.collect();
+            !addresses.is_empty() && addresses.iter().all(|address| address.ip().is_loopback())
+        }
         Err(_) => false,
     }
 }
@@ -153,7 +200,7 @@ pub fn resolve_app_path(base: &Url, path: &str) -> Result<Url, CoreError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_server_url, resolve_app_path};
+    use super::{dev_host_is_loopback, parse_server_url, resolve_app_path};
     use url::Url;
 
     #[test]
@@ -180,6 +227,31 @@ mod tests {
         assert!(parse_server_url("http://auth.example.com", true).is_err());
         assert!(parse_server_url("http://127.0.0.1.example.com", true).is_err());
         assert!(parse_server_url("http://8.8.8.8", true).is_err());
+        assert!(parse_server_url("http://auth.localhost.example.com", true).is_err());
+        assert!(parse_server_url("http://-auth.localhost", true).is_err());
+        assert!(parse_server_url("http://.localhost", true).is_err());
+    }
+
+    #[test]
+    fn localhost_names_are_development_servers() {
+        assert!(parse_server_url("http://auth.example.localhost", false).is_err());
+        let origin = parse_server_url("http://auth.example.localhost:8000", true).unwrap();
+        assert!(origin.development);
+        assert_eq!(origin.base_url, "http://auth.example.localhost:8000");
+    }
+
+    #[test]
+    fn only_loopback_addresses_pass_the_resolution_check() {
+        assert!(dev_host_is_loopback("127.0.0.1", 80));
+        assert!(dev_host_is_loopback("[::1]", 80));
+        assert!(dev_host_is_loopback("localhost", 80));
+        assert!(!dev_host_is_loopback("192.0.2.10", 80));
+        assert!(!dev_host_is_loopback("auth.example.com", 80));
+        // Not resolvable: refused rather than assumed to be loopback.
+        assert!(!dev_host_is_loopback(
+            "no-such-host-for-aa-desktop-tests.invalid",
+            80
+        ));
     }
 
     #[test]

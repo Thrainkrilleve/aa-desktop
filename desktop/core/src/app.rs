@@ -826,13 +826,20 @@ impl App {
                 "this is a development server. Enable development servers before connecting",
             ));
         }
-        Url::parse(&profile.base_url)
-            .map_err(|_| CoreError::msg("the saved server URL is not valid"))
+        let base = Url::parse(&profile.base_url)
+            .map_err(|_| CoreError::msg("the saved server URL is not valid"))?;
+        if profile.development {
+            check_dev_loopback(&base)?;
+        }
+        Ok(base)
     }
 
     async fn probe(&self, origin: &ServerOrigin) -> Result<Discovered, CoreError> {
         let base = Url::parse(&origin.base_url)
             .map_err(|_| CoreError::msg("the server URL is not valid"))?;
+        if origin.development {
+            check_dev_loopback(&base)?;
+        }
         oidc::discover(&self.http, &base).await.map_err(|error| {
             if origin.development {
                 error
@@ -843,6 +850,19 @@ impl App {
                 ))
             }
         })
+    }
+}
+
+/// A development (http) server must be on this machine.
+fn check_dev_loopback(base: &Url) -> Result<(), CoreError> {
+    let host = base.host_str().unwrap_or("");
+    let port = base.port_or_known_default().unwrap_or(80);
+    if url_policy::dev_host_is_loopback(host, port) {
+        Ok(())
+    } else {
+        Err(CoreError::msg(
+            "a development server must resolve to this computer (127.0.0.1 or ::1) only",
+        ))
     }
 }
 
