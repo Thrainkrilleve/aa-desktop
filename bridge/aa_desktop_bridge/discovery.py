@@ -2,8 +2,10 @@
 
 The desktop client joins these paths onto the server origin the user
 confirmed. This view must not echo the request Host, and it must not claim
-that a publisher-key signature was checked. ``signature_enforced`` stays
-false until a later phase verifies an Ed25519 signature. A client that sees
+that a publisher-key signature was checked. Mounted modules and their
+scopes are listed so the client can tell which ones this server has; which
+of them a user may use is in the authenticated ``/modules``.
+``signature_enforced`` stays false until a later phase verifies an Ed25519 signature. A client that sees
 ``true`` from a newer bridge and cannot verify the signature is required to
 refuse the document.
 """
@@ -12,14 +14,25 @@ from __future__ import annotations
 
 from django.conf import settings
 
+from .modules import ModuleRegistry
 from .scopes import SCOPE_DESCRIPTIONS
 
 
-def discovery_document() -> dict:
+def discovery_document(registry: ModuleRegistry | None = None) -> dict:
     client_id = _client_id()
+    module_scopes = registry.scope_descriptions() if registry is not None else {}
     scopes = [
         {"name": name, "description": description}
-        for name, description in SCOPE_DESCRIPTIONS.items()
+        for name, description in {**SCOPE_DESCRIPTIONS, **module_scopes}.items()
+    ]
+    modules = [
+        {
+            "id": module.id,
+            "name": module.name,
+            "version": module.version,
+            "scopes": sorted(module.scopes),
+        }
+        for module in (registry.mounted if registry is not None else [])
     ]
     return {
         "api": "aa-desktop-bridge",
@@ -31,6 +44,7 @@ def discovery_document() -> dict:
         "token_endpoint_path": "/o/token/",
         "jwks_uri_path": "/o/.well-known/jwks.json",
         "scopes": scopes,
+        "modules": modules,
         "services": {},
         "signature": None,
         "signature_scheme": "ed25519",

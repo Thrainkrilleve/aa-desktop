@@ -1,6 +1,6 @@
 # Where things live
 
-This repository is phase 1 of AA Desktop: a Tauri shell, browser OIDC login, the `aa-desktop-bridge` plugin, and the tier-0 launcher. The design is in [DESIGN.md](DESIGN.md).
+This repository holds AA Desktop: a Tauri shell, browser OIDC login, the `aa-desktop-bridge` plugin, the tier-0 launcher, and the seam that lets other Alliance Auth apps mount their own routes for the desktop client. The design is in [DESIGN.md](DESIGN.md).
 
 ## Desktop
 
@@ -18,12 +18,14 @@ Profiles are `servers.json` in the app config directory (display name and origin
 
 | Path | Role |
 | --- | --- |
-| `bridge/aa_desktop_bridge/auth.py` | Bearer-only check of django-oauth-toolkit access tokens. Unknown or expired tokens are 401. A live token missing the route scope is 403. Session cookies are ignored. |
-| `bridge/aa_desktop_bridge/api.py` | `GET /api/desktop/v1/discovery`, `/me`, and `/modules`. |
+| `bridge/aa_desktop_bridge/auth.py` | Bearer-only check of django-oauth-toolkit access tokens. Unknown or expired tokens are 401. A live token missing the route scope is 403 `insufficient_scope`; a user missing the route's permissions is 403 `permission_denied`. Session cookies are ignored. |
+| `bridge/aa_desktop_bridge/api.py` | Builds the API once: `GET /api/desktop/v1/discovery`, `/me`, `/modules`, then each accepted module at `modules/<id>/`. |
+| `bridge/aa_desktop_bridge/modules.py` | `DesktopModule` and the checks a `desktop_module_hook` descriptor must pass before it is mounted. A refused module is not mounted at all. |
+| `bridge/aa_desktop_bridge/management/commands/desktop_modules.py` | Lists mounted and skipped modules and unregistered module scopes; exits 1 on any problem. |
 | `bridge/aa_desktop_bridge/launcher.py` | Tier 0. Menu hooks whose `render(request)` is non-empty become links. The HTML is not returned. |
 | `bridge/aa_desktop_bridge/discovery.py` | Public document: API version, public client id, OIDC paths. `signature_enforced` is false. |
-| `bridge/aa_desktop_bridge/adapters.py` | Seam. `desktop_module_hook` and `registered_packages()` stay empty. |
-| `bridge/aa_desktop_bridge/scopes.py` | `desktop.core` is enforced. Later scope names are listed and unused. |
+| `bridge/aa_desktop_bridge/adapters.py` | Reads `desktop_module_hook` from Alliance Auth. `registered_packages()` stays empty. |
+| `bridge/aa_desktop_bridge/scopes.py` | `desktop.core` is enforced. Later scope names are listed and unused. Module scopes come from each module's descriptor. |
 
 ## Seams left for later phases
 

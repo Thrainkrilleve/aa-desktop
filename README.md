@@ -7,6 +7,7 @@ A desktop client for [Alliance Auth](https://gitlab.com/allianceauth/allianceaut
 - The refresh token is stored in the OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service). If the keychain cannot be used, the app stays signed in until you quit and says so. It does not write tokens to a file.
 - `aa-desktop-bridge`, a Django app under `bridge/`. It checks django-oauth-toolkit bearer tokens and a scope on each route, and it serves `/api/desktop/v1/discovery`, `/me`, and `/modules`.
 - Tier 0 launcher: the bridge lists Alliance Auth menu items the signed-in user can see, and the app opens each one in the system browser.
+- Module routes: another Alliance Auth app can mount its own API under `/api/desktop/v1/modules/<id>/` through `desktop_module_hook`, behind its own scope and its Alliance Auth permissions. See [bridge/README.md](bridge/README.md).
 
 Signed `.aamod` packages, tier 1 and tier 2 adapters, and the wormhole module are later phases. The places they will plug in are listed in [docs/layout.md](docs/layout.md). The design is [docs/DESIGN.md](docs/DESIGN.md).
 
