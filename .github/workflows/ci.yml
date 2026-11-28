@@ -28,9 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PILOTSTATS_REPO: https://github.com/Thrainkrilleve/Pilotstats.git
-      # The open PR that adds the desktop routes. Switch to "main" once it is
-      # merged there.
-      PILOTSTATS_REF: refs/pull/14/head
+      # Pilot Stats' main branch, which has the AA Desktop routes.
+      PILOTSTATS_REF: refs/heads/main
     services:
       redis:
         image: redis:7.4
