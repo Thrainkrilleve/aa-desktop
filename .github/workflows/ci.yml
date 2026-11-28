@@ -1,8 +1,17 @@
 name: CI
 
+# Once per pull request update, plus pushes to main. Triggering on every
+# push as well ran the whole matrix twice for each PR push (this repository
+# is private, so Actions minutes are billed; macOS counts 10x, Windows 2x).
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  # A newer push to the same PR cancels the run still going for the old one.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
