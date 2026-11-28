@@ -1,10 +1,11 @@
-//! The core the shell calls: profiles, sign-in, and the launcher.
+//! The core the shell calls: profiles, sign-in, the launcher, and module calls.
 
 use crate::http::{self, API_LIMIT};
 use crate::keychain::{KeychainError, OsKeychain, RefreshTokenStore};
 use crate::links;
 pub use crate::links::LauncherLinkView;
 use crate::loopback::{Loopback, LoopbackError};
+use crate::modules::{self, ModuleBody, ModuleError, ModuleMethod, ModuleResponse, ModuleView};
 use crate::oidc::{self, Discovered, TokenError};
 use crate::profiles::{ProfileStore, ServerProfile};
 use crate::redact::redact;
@@ -58,6 +59,8 @@ pub struct SessionView {
     pub main_character: Option<String>,
     pub state_name: Option<String>,
     pub warning: Option<String>,
+    /// Scopes the current token holds, as the bridge reports them.
+    pub scopes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -90,6 +93,7 @@ struct Session {
     main_character: Option<String>,
     state_name: Option<String>,
     warning: Option<String>,
+    scopes: Vec<String>,
 }
 
 #[derive(Clone, Copy)]
@@ -113,6 +117,7 @@ pub struct App {
     profiles: Mutex<ProfileStore>,
     sessions: Mutex<HashMap<Uuid, Session>>,
     links: Mutex<HashMap<Uuid, Vec<LauncherLinkView>>>,
+    modules: Mutex<HashMap<Uuid, Vec<ModuleView>>>,
     discovered: Mutex<HashMap<Uuid, Discovered>>,
     keychain: Arc<dyn RefreshTokenStore>,
     gates: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
@@ -139,6 +144,7 @@ impl App {
             profiles: Mutex::new(profiles),
             sessions: Mutex::new(HashMap::new()),
             links: Mutex::new(HashMap::new()),
+            modules: Mutex::new(HashMap::new()),
             discovered: Mutex::new(HashMap::new()),
             keychain,
             gates: Mutex::new(HashMap::new()),
@@ -201,6 +207,7 @@ impl App {
         drop(profiles);
         self.sessions.lock().expect("sessions").remove(&id);
         self.links.lock().expect("links").remove(&id);
+        self.modules.lock().expect("modules").remove(&id);
         self.discovered.lock().expect("discovered").remove(&id);
         self.resumed.lock().expect("resumed").remove(&id);
         match self.keychain.delete(&id.to_string()) {
@@ -228,12 +235,25 @@ impl App {
         F: FnOnce(&Url) -> Result<(), CoreError>,
     {
         let profile = self.active_profile()?;
+        self.sign_in_profile(&profile, open_browser).await
+    }
+
+    async fn sign_in_profile<F>(
+        &self,
+        profile: &ServerProfile,
+        open_browser: F,
+    ) -> Result<SessionView, CoreError>
+    where
+        F: FnOnce(&Url) -> Result<(), CoreError>,
+    {
+        let profile = profile.clone();
         let base = self.allowed_base(&profile)?;
         let discovered = oidc::discover(&self.http, &base).await?;
         let loopback = Loopback::bind().map_err(|_| {
             CoreError::msg("could not listen on 127.0.0.1 for the sign-in redirect")
         })?;
-        let pending = oidc::start_login(&discovered, &loopback.redirect_uri());
+        let scope = oidc::login_scope(&discovered, &profile.module_scopes);
+        let pending = oidc::start_login(&discovered, &loopback.redirect_uri(), &scope);
         let expected_state = pending.state.clone();
         let wait = tokio::task::spawn_blocking(move || {
             loopback.wait(&expected_state, StdDuration::from_secs(120))
@@ -281,25 +301,182 @@ impl App {
         }
         let _ = self.keychain.delete(&profile.id.to_string());
         self.links.lock().expect("links").remove(&profile.id);
+        self.modules.lock().expect("modules").remove(&profile.id);
         Ok(signed_out(None))
     }
 
     pub async fn launcher(&self) -> Result<Vec<LauncherLinkView>, CoreError> {
         let profile = self.active_profile()?;
-        let base = self.allowed_base(&profile)?;
         let _ = self.resume_active().await?;
-        let access = self.access_token(profile.id).await?;
-        let discovered = self.discovery_for(&profile).await?;
-        let bytes = http::get_authed(&self.http, &discovered.modules, &access, API_LIMIT).await?;
-        let (parsed, packages) = links::parse_modules(&base, &bytes)?;
-        if packages {
-            // Advertised packages are not installed. The links still work.
+        let (links, _) = self.fetch_modules(&profile).await?;
+        Ok(links)
+    }
+
+    /// Modules the active server lists for this user, with whether each is
+    /// turned on here and whether the token already holds its scopes.
+    pub async fn modules(&self) -> Result<Vec<ModuleView>, CoreError> {
+        let profile = self.active_profile()?;
+        let _ = self.resume_active().await?;
+        let (_, modules) = self.fetch_modules(&profile).await?;
+        Ok(modules)
+    }
+
+    /// Turn a module on for the active server. If the token does not hold
+    /// the module's scopes yet, this runs the browser sign-in again asking
+    /// for them (consent). If that fails, or the server does not grant them,
+    /// the module stays off.
+    pub async fn enable_module<F>(
+        &self,
+        id: &str,
+        open_browser: F,
+    ) -> Result<Vec<ModuleView>, CoreError>
+    where
+        F: FnOnce(&Url) -> Result<(), CoreError>,
+    {
+        let profile = self.active_profile()?;
+        let _ = self.resume_active().await?;
+        let (_, listed) = self.fetch_modules(&profile).await?;
+        let module = listed
+            .iter()
+            .find(|module| module.id == id)
+            .cloned()
+            .ok_or_else(|| CoreError::msg("this server does not offer that module to you"))?;
+        let previous = profile.module_scopes.clone();
+        let mut wanted = previous.clone();
+        wanted.extend(module.scope_names());
+        self.set_module_scopes(profile.id, wanted)?;
+        if module.fully_granted() {
+            let (_, modules) = self.fetch_modules(&self.profile(profile.id)?).await?;
+            return Ok(modules);
         }
-        self.links
-            .lock()
-            .expect("links")
-            .insert(profile.id, parsed.clone());
-        Ok(parsed)
+        let updated = self.profile(profile.id)?;
+        if let Err(error) = self.sign_in_profile(&updated, open_browser).await {
+            let _ = self.set_module_scopes(profile.id, previous);
+            return Err(error);
+        }
+        let (_, modules) = self.fetch_modules(&updated).await?;
+        let granted = modules
+            .iter()
+            .find(|module| module.id == id)
+            .is_some_and(ModuleView::fully_granted);
+        if !granted {
+            let _ = self.set_module_scopes(profile.id, previous);
+            let (_, modules) = self.fetch_modules(&self.profile(profile.id)?).await?;
+            let _ = modules;
+            return Err(CoreError::msg(
+                "the server did not grant this module's access. Ask an admin to register its scope",
+            ));
+        }
+        Ok(modules)
+    }
+
+    /// Turn a module off for the active server. The core stops calling it at
+    /// once; the token drops its scope at the next sign-in.
+    pub async fn disable_module(&self, id: &str) -> Result<Vec<ModuleView>, CoreError> {
+        let profile = self.active_profile()?;
+        let remaining: Vec<String> = profile
+            .module_scopes
+            .iter()
+            .filter(|scope| modules::module_of_scope(scope) != Some(id))
+            .cloned()
+            .collect();
+        self.set_module_scopes(profile.id, remaining)?;
+        let updated = self.profile(profile.id)?;
+        let mut cache = self.modules.lock().expect("modules");
+        let list = cache.entry(profile.id).or_default();
+        for module in list.iter_mut() {
+            module.enabled = module
+                .scopes
+                .iter()
+                .all(|scope| updated.module_scopes.contains(&scope.name));
+        }
+        Ok(list.clone())
+    }
+
+    /// Call `path` inside module `module_id`'s namespace on server
+    /// `profile_id`. The module must be listed by the server for this user and
+    /// turned on here. The token is attached here and never leaves the core.
+    /// A 401 refreshes the token once and retries once.
+    pub async fn module_request(
+        &self,
+        profile_id: Uuid,
+        module_id: &str,
+        method: ModuleMethod,
+        path: &str,
+        body: &ModuleBody,
+    ) -> Result<ModuleResponse, ModuleError> {
+        let profile = self.profile(profile_id)?;
+        if !profile
+            .module_scopes
+            .iter()
+            .any(|scope| modules::module_of_scope(scope) == Some(module_id))
+        {
+            return Err(ModuleError::NotEnabled);
+        }
+        let base = self.allowed_base(&profile)?;
+        let url = modules::module_url(&base, module_id, path)?;
+        if !self.resume(&profile).await.signed_in {
+            return Err(ModuleError::SignedOut);
+        }
+        let listed = {
+            let cached = self
+                .modules
+                .lock()
+                .expect("modules")
+                .get(&profile_id)
+                .cloned();
+            match cached {
+                Some(list) => list,
+                None => self.fetch_modules(&profile).await?.1,
+            }
+        };
+        if !listed
+            .iter()
+            .any(|module| module.id == module_id && module.enabled)
+        {
+            return Err(ModuleError::NotEnabled);
+        }
+
+        let token = self
+            .access_token(profile_id)
+            .await
+            .map_err(|_| ModuleError::SignedOut)?;
+        let mut reply =
+            http::send_module(&self.http, method, &url, &token, body, API_LIMIT).await?;
+        if reply.status == reqwest::StatusCode::UNAUTHORIZED {
+            let fresh = self
+                .refresh_after_unauthorized(profile_id, &token)
+                .await
+                .map_err(|_| ModuleError::SignedOut)?;
+            reply = http::send_module(&self.http, method, &url, &fresh, body, API_LIMIT).await?;
+            if reply.status == reqwest::StatusCode::UNAUTHORIZED {
+                return Err(ModuleError::SignedOut);
+            }
+        }
+        let value: serde_json::Value = if reply.body.is_empty() {
+            serde_json::Value::Null
+        } else if reply.json {
+            serde_json::from_slice(&reply.body)
+                .map_err(|_| CoreError::msg("the module response was not valid JSON"))?
+        } else {
+            return Err(ModuleError::Other(CoreError::msg(format!(
+                "the module answered HTTP {} without JSON",
+                reply.status.as_u16()
+            ))));
+        };
+        match reply.status.as_u16() {
+            403 => match value.get("detail").and_then(serde_json::Value::as_str) {
+                Some("insufficient_scope") => Err(ModuleError::NeedsConsent),
+                _ => Err(ModuleError::Forbidden),
+            },
+            429 => Err(ModuleError::Throttled {
+                retry_after: modules::retry_after_seconds(reply.retry_after.as_deref()),
+            }),
+            status => Ok(ModuleResponse {
+                status,
+                body: value,
+            }),
+        }
     }
 
     pub fn link_target(&self, id: &str) -> Result<Url, CoreError> {
@@ -344,6 +521,8 @@ impl App {
     ) -> Result<SessionView, CoreError> {
         let (persistence, warning) = self.persist_refresh(id, tokens.refresh_token.as_deref());
         let me = fetch_me(&self.http, &discovered.me, &tokens.access_token).await?;
+        // A new grant may hold different scopes; the module list is stale.
+        self.modules.lock().expect("modules").remove(&id);
         let mut warning = warning;
         if tokens.refresh_token.is_none() {
             warning = Some(
@@ -356,10 +535,11 @@ impl App {
             access_expires_at: Utc::now() + Duration::seconds(tokens.expires_in as i64),
             refresh_token: tokens.refresh_token.map(Secret),
             persistence,
-            username: me.0,
-            main_character: me.1,
-            state_name: me.2,
+            username: me.username,
+            main_character: me.main_character,
+            state_name: me.state_name,
             warning: warning.clone(),
+            scopes: me.scopes,
         };
         let view = session_view(&session);
         self.sessions.lock().expect("sessions").insert(id, session);
@@ -393,54 +573,79 @@ impl App {
             Ok(profile) => profile,
             Err(_) => return Ok(signed_out(None)),
         };
+        Ok(self.resume(&profile).await)
+    }
+
+    /// The session for `profile`, restoring it from the keychain once per run
+    /// if there is none in memory.
+    async fn resume(&self, profile: &ServerProfile) -> SessionView {
         {
             let sessions = self.sessions.lock().expect("sessions");
             if let Some(session) = sessions.get(&profile.id) {
-                return Ok(session_view(session));
+                return session_view(session);
             }
         }
         if !self.resumed.lock().expect("resumed").insert(profile.id) {
-            return Ok(signed_out(None));
+            return signed_out(None);
         }
         let refresh = match self.keychain.get(&profile.id.to_string()) {
             Ok(value) => value,
             Err(KeychainError::Unavailable) => {
-                return Ok(signed_out(Some(
+                return signed_out(Some(
                     "no OS keychain is available. Sign-in lasts until you quit the app".to_string(),
-                )));
+                ));
             }
             Err(KeychainError::Failed(_)) => {
-                return Ok(signed_out(Some(
+                return signed_out(Some(
                     "the OS keychain could not be read. Sign in again".to_string(),
-                )));
+                ));
             }
         };
         let Some(refresh) = refresh else {
-            return Ok(signed_out(None));
+            return signed_out(None);
         };
-        let base = match self.allowed_base(&profile) {
+        let base = match self.allowed_base(profile) {
             Ok(base) => base,
-            Err(error) => return Ok(signed_out(Some(error.to_string()))),
+            Err(error) => return signed_out(Some(error.to_string())),
         };
         let discovered = match oidc::discover(&self.http, &base).await {
             Ok(discovered) => discovered,
-            Err(error) => return Ok(signed_out(Some(error.to_string()))),
+            Err(error) => return signed_out(Some(error.to_string())),
         };
         match self
             .apply_refresh(profile.id, &discovered, &refresh, Persistence::Keychain)
             .await
         {
-            Ok(view) => Ok(view),
-            Err(error) => Ok(signed_out(Some(error.to_string()))),
+            Ok(view) => view,
+            Err(error) => signed_out(Some(error.to_string())),
         }
     }
 
     async fn access_token(&self, id: Uuid) -> Result<String, CoreError> {
+        self.token_with_refresh(id, None).await
+    }
+
+    /// After a 401 with `used`: refresh unless another call already replaced
+    /// that token (single flight per server).
+    async fn refresh_after_unauthorized(&self, id: Uuid, used: &str) -> Result<String, CoreError> {
+        self.token_with_refresh(id, Some(used)).await
+    }
+
+    async fn token_with_refresh(
+        &self,
+        id: Uuid,
+        rejected: Option<&str>,
+    ) -> Result<String, CoreError> {
         let gate = self.gate(id);
         let _guard = gate.lock().await;
         if let Some(session) = self.sessions.lock().expect("sessions").get(&id) {
-            if session.access_expires_at > Utc::now() + Duration::seconds(15) {
-                return Ok(session.access_token.0.clone());
+            let current = session.access_token.0.as_str();
+            let usable = match rejected {
+                Some(used) => current != used,
+                None => session.access_expires_at > Utc::now() + Duration::seconds(15),
+            };
+            if usable {
+                return Ok(current.to_string());
             }
         }
         let refresh = self
@@ -452,15 +657,7 @@ impl App {
         let Some(refresh) = refresh else {
             return Err(CoreError::msg("sign in to this server"));
         };
-        let profile = {
-            let profiles = self.profiles.lock().expect("profiles");
-            profiles
-                .servers()
-                .iter()
-                .find(|server| server.id == id)
-                .cloned()
-                .ok_or_else(|| CoreError::msg("that server is not in the list"))?
-        };
+        let profile = self.profile(id)?;
         let discovered = self.discovery_for(&profile).await?;
         let view = self
             .apply_refresh(id, &discovered, &refresh, Persistence::Keychain)
@@ -521,10 +718,11 @@ impl App {
             access_expires_at: Utc::now() + Duration::seconds(tokens.expires_in as i64),
             refresh_token: Some(Secret(new_refresh.to_string())),
             persistence,
-            username: me.0,
-            main_character: me.1,
-            state_name: me.2,
+            username: me.username,
+            main_character: me.main_character,
+            state_name: me.state_name,
             warning: warning.clone(),
+            scopes: me.scopes,
         };
         let view = session_view(&session);
         self.sessions.lock().expect("sessions").insert(id, session);
@@ -533,6 +731,46 @@ impl App {
             .expect("discovered")
             .insert(id, discovered.clone());
         Ok(view)
+    }
+
+    /// `GET /modules` for `profile`: launcher links and modules, both cached.
+    async fn fetch_modules(
+        &self,
+        profile: &ServerProfile,
+    ) -> Result<(Vec<LauncherLinkView>, Vec<ModuleView>), CoreError> {
+        let base = self.allowed_base(profile)?;
+        let access = self.access_token(profile.id).await?;
+        let discovered = self.discovery_for(profile).await?;
+        let bytes = http::get_authed(&self.http, &discovered.modules, &access, API_LIMIT).await?;
+        // Advertised packages are not installed. The links still work.
+        let (links, _packages) = links::parse_modules(&base, &bytes)?;
+        let modules = modules::parse_modules(&bytes, &profile.module_scopes)?;
+        self.links
+            .lock()
+            .expect("links")
+            .insert(profile.id, links.clone());
+        self.modules
+            .lock()
+            .expect("modules")
+            .insert(profile.id, modules.clone());
+        Ok((links, modules))
+    }
+
+    fn profile(&self, id: Uuid) -> Result<ServerProfile, CoreError> {
+        let profiles = self.profiles.lock().expect("profiles");
+        profiles
+            .servers()
+            .iter()
+            .find(|server| server.id == id)
+            .cloned()
+            .ok_or_else(|| CoreError::msg("that server is not in the list"))
+    }
+
+    fn set_module_scopes(&self, id: Uuid, scopes: Vec<String>) -> Result<(), CoreError> {
+        self.profiles
+            .lock()
+            .expect("profiles")
+            .set_module_scopes(id, scopes)
     }
 
     async fn discovery_for(&self, profile: &ServerProfile) -> Result<Discovered, CoreError> {
@@ -643,6 +881,7 @@ fn session_view(session: &Session) -> SessionView {
         main_character: session.main_character.clone(),
         state_name: session.state_name.clone(),
         warning: session.warning.clone(),
+        scopes: session.scopes.clone(),
     }
 }
 
@@ -654,6 +893,7 @@ fn signed_out(warning: Option<String>) -> SessionView {
         main_character: None,
         state_name: None,
         warning,
+        scopes: Vec::new(),
     }
 }
 
@@ -670,11 +910,14 @@ fn loopback_message(error: LoopbackError) -> CoreError {
     CoreError::msg(text)
 }
 
-async fn fetch_me(
-    http: &Client,
-    url: &Url,
-    access_token: &str,
-) -> Result<(String, Option<String>, Option<String>), CoreError> {
+struct Me {
+    username: String,
+    main_character: Option<String>,
+    state_name: Option<String>,
+    scopes: Vec<String>,
+}
+
+async fn fetch_me(http: &Client, url: &Url, access_token: &str) -> Result<Me, CoreError> {
     let bytes = http::get_authed(http, url, access_token, API_LIMIT).await?;
     let value: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| CoreError::msg("the account response was not valid"))?;
@@ -692,7 +935,25 @@ async fn fetch_me(
         .get("state")
         .and_then(serde_json::Value::as_str)
         .map(str::to_string);
-    Ok((username, main, state))
+    let scopes = value
+        .get("scopes")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .filter(|scope| scope.len() <= 100 && !scope.chars().any(char::is_whitespace))
+                .take(100)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Me {
+        username,
+        main_character: main,
+        state_name: state,
+        scopes,
+    })
 }
 
 #[derive(serde::Deserialize)]

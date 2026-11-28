@@ -6,7 +6,7 @@ use crate::App;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -58,6 +58,14 @@ struct Mock {
     seen_verifier: Mutex<Option<String>>,
     token_posts: AtomicUsize,
     enforce_signature: bool,
+    /// The last sign-in asked for the module scope and the mock granted it.
+    consented: AtomicBool,
+    /// Never grant the module scope, even when asked.
+    never_grant: AtomicBool,
+    /// Answer the next module call with 401 (an access token revoked early).
+    reject_module_once: AtomicBool,
+    module_calls: AtomicUsize,
+    last_upload: Mutex<Option<String>>,
 }
 
 fn spawn_mock(enforce_signature: bool) -> Arc<Mock> {
@@ -74,6 +82,11 @@ fn spawn_mock(enforce_signature: bool) -> Arc<Mock> {
         seen_verifier: Mutex::new(None),
         token_posts: AtomicUsize::new(0),
         enforce_signature,
+        consented: AtomicBool::new(false),
+        never_grant: AtomicBool::new(false),
+        reject_module_once: AtomicBool::new(false),
+        module_calls: AtomicUsize::new(0),
+        last_upload: Mutex::new(None),
     });
     let serve = Arc::clone(&mock);
     std::thread::spawn(move || {
@@ -163,7 +176,10 @@ fn route(mock: &Mock, request: &HttpRequest) -> Vec<u8> {
             "authorization_endpoint_path": "/o/authorize/",
             "token_endpoint_path": "/o/token/",
             "jwks_uri_path": "/o/.well-known/jwks.json",
-            "scopes": [{"name": "desktop.core", "description": "core"}],
+            "scopes": [
+                {"name": "desktop.core", "description": "core"},
+                {"name": "desktop.pilotstats.upload", "description": "upload"}
+            ],
             "services": {},
             "signature": null,
             "signature_scheme": "ed25519",
@@ -188,8 +204,12 @@ fn route(mock: &Mock, request: &HttpRequest) -> Vec<u8> {
                 "state": "Member",
                 "groups": ["Members"],
                 "permissions": [],
-                "scopes": ["desktop.core"],
-                "modules_available": []
+                "scopes": if request.headers.contains(PS_TOKEN) {
+                    serde_json::json!(["desktop.core", "desktop.pilotstats.upload"])
+                } else {
+                    serde_json::json!(["desktop.core"])
+                },
+                "modules_available": ["pilotstats"]
             }))
         }
         ("GET", "/api/desktop/v1/modules") => {
@@ -206,10 +226,56 @@ fn route(mock: &Mock, request: &HttpRequest) -> Vec<u8> {
                     "order": 10,
                     "count": null
                 }],
+                "modules": [{
+                    "id": "pilotstats",
+                    "name": "Pilot Stats",
+                    "version": "0.2.0",
+                    "path": "modules/pilotstats/",
+                    "scopes": [{
+                        "name": "desktop.pilotstats.upload",
+                        "description": "Upload your combat logs.",
+                        "granted": request.headers.contains(PS_TOKEN)
+                    }]
+                }],
                 "packages": []
             }))
         }
+        (_, path) if path.starts_with("/api/desktop/v1/modules/pilotstats/") => {
+            module_route(mock, request)
+        }
         _ => respond(404, "not found"),
+    }
+}
+
+const PS_TOKEN: &str = "Bearer example-access-token-ps";
+
+fn module_route(mock: &Mock, request: &HttpRequest) -> Vec<u8> {
+    mock.module_calls.fetch_add(1, Ordering::SeqCst);
+    if mock.reject_module_once.swap(false, Ordering::SeqCst) {
+        return respond(401, r#"{"detail":"Unauthorized"}"#);
+    }
+    if !request.headers.contains("Bearer example-access-token") {
+        return respond(401, r#"{"detail":"Unauthorized"}"#);
+    }
+    if !request.headers.contains(PS_TOKEN) {
+        return respond(403, r#"{"detail":"insufficient_scope"}"#);
+    }
+    let leaf = request
+        .path
+        .trim_start_matches("/api/desktop/v1/modules/pilotstats/");
+    match (request.method.as_str(), leaf) {
+        ("GET", "characters") => respond(200, r#"{"characters":["Pilot One"]}"#),
+        ("POST", "upload") => {
+            *mock.last_upload.lock().expect("lock") = Some(request.body.clone());
+            respond(200, r#"{"result":"created","new_lines":3}"#)
+        }
+        ("GET", "denied") => respond(403, r#"{"detail":"permission_denied"}"#),
+        ("GET", "slow") => respond_with(429, r#"{"result":"throttled"}"#, "Retry-After: 7\r\n"),
+        ("GET", "html") => {
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 4\r\nConnection: close\r\n\r\n<p/>"
+                .to_vec()
+        }
+        _ => respond(404, r#"{"detail":"Not Found"}"#),
     }
 }
 
@@ -226,6 +292,9 @@ fn token(mock: &Mock, body: &str) -> Vec<u8> {
             return respond(400, "{\"error\":\"invalid_grant\"}");
         }
         return respond(200, &token_json(mock, "example-refresh-token-2", false));
+    }
+    if pairs.get("code").map(String::as_str) != Some("from-the-browser") {
+        return respond(400, r#"{"error":"invalid_grant"}"#);
     }
     let verifier = pairs.get("code_verifier").cloned().unwrap_or_default();
     *mock.seen_verifier.lock().expect("lock") = Some(verifier);
@@ -247,8 +316,13 @@ fn token_json(mock: &Mock, refresh: &str, with_nonce: bool) -> String {
         }
     }
     let jwt = crate::oidc::test_sign(&mock.pem, &claims);
+    let access = if mock.consented.load(Ordering::SeqCst) {
+        "example-access-token-ps"
+    } else {
+        "example-access-token"
+    };
     serde_json::json!({
-        "access_token": "example-access-token",
+        "access_token": access,
         "token_type": "Bearer",
         "expires_in": 60,
         "refresh_token": refresh,
@@ -258,8 +332,12 @@ fn token_json(mock: &Mock, refresh: &str, with_nonce: bool) -> String {
 }
 
 fn respond(status: u16, body: &str) -> Vec<u8> {
+    respond_with(status, body, "")
+}
+
+fn respond_with(status: u16, body: &str, extra_headers: &str) -> Vec<u8> {
     format!(
-        "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\n{extra_headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
     .into_bytes()
@@ -430,4 +508,320 @@ fn hit(redirect: &str, state: &str) -> Result<(), crate::CoreError> {
         return Err(crate::CoreError::msg("callback page reflected the query"));
     }
     Ok(())
+}
+
+// --- module scopes, consent, and module calls --------------------------------
+
+use crate::{ModuleBody, ModuleError, ModuleMethod};
+
+/// A browser that follows the authorize URL and comes back with a code. It
+/// records the requested scope and "consents" to the module scope unless the
+/// mock refuses it.
+fn consenting_browser(
+    mock: &Arc<Mock>,
+    seen_scope: Arc<Mutex<Option<String>>>,
+) -> impl FnOnce(&url::Url) -> Result<(), crate::CoreError> {
+    let mock = Arc::clone(mock);
+    move |url| {
+        let pairs: HashMap<String, String> = url
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        *mock.nonce.lock().expect("lock") = pairs.get("nonce").cloned();
+        let scope = pairs.get("scope").cloned().unwrap_or_default();
+        let asked = scope
+            .split(' ')
+            .any(|name| name == "desktop.pilotstats.upload");
+        mock.consented.store(
+            asked && !mock.never_grant.load(Ordering::SeqCst),
+            Ordering::SeqCst,
+        );
+        *seen_scope.lock().expect("lock") = Some(scope);
+        hit(&pairs["redirect_uri"], &pairs["state"])
+    }
+}
+
+/// A browser where the user presses "Deny" on the consent page.
+fn denying_browser(mock: &Arc<Mock>) -> impl FnOnce(&url::Url) -> Result<(), crate::CoreError> {
+    let _ = mock;
+    move |url| {
+        let pairs: HashMap<String, String> = url
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        let redirect = &pairs["redirect_uri"];
+        let host = redirect
+            .trim_start_matches("http://")
+            .split('/')
+            .next()
+            .unwrap();
+        let mut stream = std::net::TcpStream::connect(host)
+            .map_err(|error| crate::CoreError::msg(error.to_string()))?;
+        write!(
+            stream,
+            "GET /callback?error=access_denied&state={} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n",
+            pairs["state"]
+        )
+        .map_err(|error| crate::CoreError::msg(error.to_string()))?;
+        let mut page = String::new();
+        let _ = stream.read_to_string(&mut page);
+        Ok(())
+    }
+}
+
+async fn signed_in(mock: &Arc<Mock>) -> (App, std::path::PathBuf, uuid::Uuid) {
+    let dir = std::env::temp_dir().join(format!("aa-desktop-modules-{}", uuid::Uuid::new_v4()));
+    let app = App::with_store(&dir, Arc::new(MemoryStore::new()), true).unwrap();
+    app.set_allow_http_localhost(true).unwrap();
+    app.add_server("Example", &mock.origin).await.unwrap();
+    let scope = Arc::new(Mutex::new(None));
+    app.sign_in(consenting_browser(mock, Arc::clone(&scope)))
+        .await
+        .unwrap();
+    let asked = scope.lock().expect("lock").clone().unwrap();
+    assert_eq!(asked, "openid profile offline_access desktop.core");
+    let id = app.list_servers()[0].id;
+    (app, dir, id)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn enabling_a_module_asks_for_its_scope_and_then_calls_work() {
+    let mock = spawn_mock(false);
+    let (app, dir, id) = signed_in(&mock).await;
+
+    let modules = app.modules().await.unwrap();
+    assert_eq!(modules.len(), 1);
+    assert_eq!(modules[0].id, "pilotstats");
+    assert!(!modules[0].enabled);
+    assert!(!modules[0].fully_granted());
+
+    // Not turned on yet: the core does not even send the request.
+    let before = mock.module_calls.load(Ordering::SeqCst);
+    let error = app
+        .module_request(
+            id,
+            "pilotstats",
+            ModuleMethod::Get,
+            "characters",
+            &ModuleBody::None,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ModuleError::NotEnabled));
+    assert_eq!(mock.module_calls.load(Ordering::SeqCst), before);
+
+    let scope = Arc::new(Mutex::new(None));
+    let modules = app
+        .enable_module("pilotstats", consenting_browser(&mock, Arc::clone(&scope)))
+        .await
+        .unwrap();
+    let asked = scope.lock().expect("lock").clone().unwrap();
+    assert_eq!(
+        asked,
+        "openid profile offline_access desktop.core desktop.pilotstats.upload"
+    );
+    assert!(modules[0].enabled);
+    assert!(modules[0].fully_granted());
+    let session = app.session().await.unwrap();
+    assert!(session
+        .scopes
+        .contains(&"desktop.pilotstats.upload".to_string()));
+
+    let response = app
+        .module_request(
+            id,
+            "pilotstats",
+            ModuleMethod::Get,
+            "characters",
+            &ModuleBody::None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status, 200);
+    assert_eq!(response.body["characters"][0], "Pilot One");
+
+    let upload = app
+        .module_request(
+            id,
+            "pilotstats",
+            ModuleMethod::Post,
+            "upload",
+            &ModuleBody::File {
+                field: "log_file".to_string(),
+                file_name: "20260914_222751.txt".to_string(),
+                bytes: b"  Listener: Pilot One\n".to_vec(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(upload.body["result"], "created");
+    let sent = mock.last_upload.lock().expect("lock").clone().unwrap();
+    assert!(sent.contains("name=\"log_file\""));
+    assert!(sent.contains("filename=\"20260914_222751.txt\""));
+    assert!(sent.contains("Listener: Pilot One"));
+
+    // The scope name is saved with the profile; no token is.
+    let raw = std::fs::read_to_string(dir.join("servers.json")).unwrap();
+    assert!(raw.contains("desktop.pilotstats.upload"));
+    assert!(!raw.contains("example-access-token"));
+    assert!(!raw.contains("example-refresh-token"));
+
+    // Turning it off stops calls at once, before any network request.
+    let modules = app.disable_module("pilotstats").await.unwrap();
+    assert!(!modules[0].enabled);
+    let before = mock.module_calls.load(Ordering::SeqCst);
+    let error = app
+        .module_request(
+            id,
+            "pilotstats",
+            ModuleMethod::Get,
+            "characters",
+            &ModuleBody::None,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ModuleError::NotEnabled));
+    assert_eq!(mock.module_calls.load(Ordering::SeqCst), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn denying_consent_leaves_the_module_off() {
+    let mock = spawn_mock(false);
+    let (app, dir, id) = signed_in(&mock).await;
+    let error = app
+        .enable_module("pilotstats", denying_browser(&mock))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("cancelled"));
+    assert!(app.list_servers()[0].id == id);
+    let raw = std::fs::read_to_string(dir.join("servers.json")).unwrap();
+    assert!(!raw.contains("desktop.pilotstats.upload"));
+    // The old sign-in still works.
+    assert!(app.session().await.unwrap().signed_in);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_scope_the_server_does_not_grant_leaves_the_module_off() {
+    let mock = spawn_mock(false);
+    mock.never_grant.store(true, Ordering::SeqCst);
+    let (app, dir, _id) = signed_in(&mock).await;
+    let scope = Arc::new(Mutex::new(None));
+    let error = app
+        .enable_module("pilotstats", consenting_browser(&mock, scope))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("did not grant"));
+    let raw = std::fs::read_to_string(dir.join("servers.json")).unwrap();
+    assert!(!raw.contains("desktop.pilotstats.upload"));
+    assert!(!app.modules().await.unwrap()[0].enabled);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn module_calls_refresh_once_on_401_and_map_errors() {
+    let mock = spawn_mock(false);
+    let (app, dir, id) = signed_in(&mock).await;
+    let scope = Arc::new(Mutex::new(None));
+    app.enable_module("pilotstats", consenting_browser(&mock, scope))
+        .await
+        .unwrap();
+
+    // 401 once: one refresh, one retry, then success.
+    let posts = mock.token_posts.load(Ordering::SeqCst);
+    mock.reject_module_once.store(true, Ordering::SeqCst);
+    let response = app
+        .module_request(
+            id,
+            "pilotstats",
+            ModuleMethod::Get,
+            "characters",
+            &ModuleBody::None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status, 200);
+    assert_eq!(mock.token_posts.load(Ordering::SeqCst), posts + 1);
+
+    let get = |path: &'static str| {
+        let app = &app;
+        async move {
+            app.module_request(id, "pilotstats", ModuleMethod::Get, path, &ModuleBody::None)
+                .await
+        }
+    };
+    assert!(matches!(get("denied").await, Err(ModuleError::Forbidden)));
+    assert!(matches!(
+        get("slow").await,
+        Err(ModuleError::Throttled { retry_after: 7 })
+    ));
+    assert!(matches!(get("html").await, Err(ModuleError::Other(_))));
+    let missing = get("missing").await.unwrap();
+    assert_eq!(missing.status, 404);
+
+    // Paths that leave the namespace are refused before anything is sent.
+    let before = mock.module_calls.load(Ordering::SeqCst);
+    for bad in [
+        "../me",
+        "../../discovery",
+        "characters?x=1",
+        "%2e%2e/me",
+        "/me",
+    ] {
+        let error = app
+            .module_request(id, "pilotstats", ModuleMethod::Get, bad, &ModuleBody::None)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ModuleError::Other(_)), "{bad}");
+    }
+    let error = app
+        .module_request(id, "core", ModuleMethod::Get, "x", &ModuleBody::None)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ModuleError::NotEnabled));
+    assert_eq!(mock.module_calls.load(Ordering::SeqCst), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_token_missing_the_scope_asks_for_consent_again() {
+    let mock = spawn_mock(false);
+    let (app, dir, id) = signed_in(&mock).await;
+    let scope = Arc::new(Mutex::new(None));
+    app.enable_module("pilotstats", consenting_browser(&mock, scope))
+        .await
+        .unwrap();
+    // The server-side grant changes (e.g. the admin re-registered the app)
+    // and the next sign-in comes back without the module scope.
+    mock.consented.store(false, Ordering::SeqCst);
+    app.sign_out().await.unwrap();
+    app.sign_in(denying_or_plain(&mock)).await.unwrap();
+    let error = app
+        .module_request(
+            id,
+            "pilotstats",
+            ModuleMethod::Get,
+            "characters",
+            &ModuleBody::None,
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ModuleError::NeedsConsent));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Signs in without granting the module scope, whatever was asked.
+fn denying_or_plain(mock: &Arc<Mock>) -> impl FnOnce(&url::Url) -> Result<(), crate::CoreError> {
+    let mock = Arc::clone(mock);
+    move |url| {
+        mock.never_grant.store(true, Ordering::SeqCst);
+        let pairs: HashMap<String, String> = url
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        *mock.nonce.lock().expect("lock") = pairs.get("nonce").cloned();
+        mock.consented.store(false, Ordering::SeqCst);
+        hit(&pairs["redirect_uri"], &pairs["state"])
+    }
 }

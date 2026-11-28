@@ -13,6 +13,7 @@ mod http;
 mod keychain;
 mod links;
 mod loopback;
+mod modules;
 mod oidc;
 mod packages;
 mod pkce;
@@ -22,6 +23,9 @@ mod url_policy;
 
 pub use app::{App, LauncherLinkView, RuntimeConfig, ServerPreview, ServerView, SessionView};
 pub use keychain::{KeychainError, OsKeychain, RefreshTokenStore};
+pub use modules::{
+    ModuleBody, ModuleError, ModuleMethod, ModuleResponse, ModuleScopeView, ModuleView,
+};
 pub use packages::PackageInstall;
 
 #[cfg(test)]
