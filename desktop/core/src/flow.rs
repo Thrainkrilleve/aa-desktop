@@ -70,6 +70,9 @@ struct Mock {
     uploads: Mutex<Vec<String>>,
     /// Answer uploads with 429 and Retry-After: 30.
     throttle_uploads: AtomicBool,
+    /// Serve the OpenID configuration only at the trailing-slash path and
+    /// redirect the spec path to it, as Alliance Auth's provider does.
+    slash_metadata: AtomicBool,
 }
 
 fn spawn_mock(enforce_signature: bool) -> Arc<Mock> {
@@ -93,6 +96,7 @@ fn spawn_mock(enforce_signature: bool) -> Arc<Mock> {
         last_upload: Mutex::new(None),
         uploads: Mutex::new(Vec::new()),
         throttle_uploads: AtomicBool::new(false),
+        slash_metadata: AtomicBool::new(false),
     });
     let serve = Arc::clone(&mock);
     std::thread::spawn(move || {
@@ -191,7 +195,16 @@ fn route(mock: &Mock, request: &HttpRequest) -> Vec<u8> {
             "signature_scheme": "ed25519",
             "signature_enforced": mock.enforce_signature
         })),
-        ("GET", "/o/.well-known/openid-configuration") => json(serde_json::json!({
+        ("GET", "/o/.well-known/openid-configuration")
+            if mock.slash_metadata.load(Ordering::SeqCst) =>
+        {
+            format!(
+                "HTTP/1.1 301 Moved Permanently\r\nLocation: {}/o/.well-known/openid-configuration/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                mock.origin
+            )
+            .into_bytes()
+        }
+        ("GET", "/o/.well-known/openid-configuration" | "/o/.well-known/openid-configuration/") => json(serde_json::json!({
             "issuer": format!("{}/o", mock.origin),
             "authorization_endpoint": format!("{}/o/authorize/", mock.origin),
             "token_endpoint": format!("{}/o/token/", mock.origin),
@@ -1027,5 +1040,17 @@ async fn watcher_reports_a_missing_folder_and_a_lost_scope() {
     let status = watcher.scan_once(id).await;
     assert_eq!(status.state, WatchState::SignedOut, "{status:?}");
     assert!(uploads(&mock).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openid_configuration_at_the_slash_path_is_found_without_following_redirects() {
+    let mock = spawn_mock(false);
+    mock.slash_metadata.store(true, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("aa-desktop-slash-{}", uuid::Uuid::new_v4()));
+    let app = App::with_store(&dir, Arc::new(MemoryStore::new()), true).unwrap();
+    app.set_allow_http_localhost(true).unwrap();
+    let preview = app.preview_server(&mock.origin).await.unwrap();
+    assert_eq!(preview.client_id, "example-desktop-public-client");
     let _ = std::fs::remove_dir_all(&dir);
 }
