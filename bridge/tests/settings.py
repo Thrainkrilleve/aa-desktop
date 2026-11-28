@@ -52,6 +52,8 @@ OAUTH2_PROVIDER = {
         "offline_access": "Refresh token",
         "desktop.core": "AA Desktop core",
         "desktop.notifications": "Notifications",
+        # desktop.example.write is left out on purpose: desktop_modules reports it.
+        "desktop.example.read": "Example items",
     },
 }
 

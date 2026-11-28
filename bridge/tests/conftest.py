@@ -1,3 +1,5 @@
+import sys
+import types
 from datetime import timedelta
 
 import pytest
@@ -5,6 +7,23 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.utils import timezone
 from oauth2_provider.models import get_access_token_model, get_application_model
+
+# The bridge tests run without Alliance Auth. Stand in for its hook registry
+# so the real URLconf mounts the fake modules in tests/example_module.py.
+# With Alliance Auth installed this does nothing, and the tests that need the
+# fake modules skip.
+try:
+    import allianceauth.hooks  # noqa: F401
+
+    HOOKS_STUBBED = False
+except ImportError:
+    from tests import example_module
+
+    _hooks = types.ModuleType("allianceauth.hooks")
+    _hooks.get_hooks = lambda name: list(example_module.HOOKS) if name == "desktop_module_hook" else []
+    sys.modules.setdefault("allianceauth", types.ModuleType("allianceauth"))
+    sys.modules["allianceauth.hooks"] = _hooks
+    HOOKS_STUBBED = True
 
 
 @pytest.fixture

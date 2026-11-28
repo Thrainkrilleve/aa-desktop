@@ -2,27 +2,27 @@
 
 OpenAPI and the interactive docs are off. This API is not a browser origin,
 so there is no CORS configuration.
+
+The API is built once, when the URLconf is first loaded: the bridge's own
+routes, then each module from ``desktop_module_hook`` that passes the checks
+in :mod:`aa_desktop_bridge.modules`, mounted at ``modules/<id>/``.
 """
 
 from __future__ import annotations
+
+import threading
+from collections.abc import Iterable
 
 from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI, Schema
 
 from .account import account_summary
-from .adapters import registered_packages
+from .adapters import registered_module_hooks, registered_packages
 from .auth import DesktopBearer
 from .discovery import discovery_document
 from .launcher import links_as_dicts, visible_links
+from .modules import ModuleRegistry, load_modules
 from .scopes import DESKTOP_CORE
-
-api = NinjaAPI(
-    title="AA Desktop Bridge",
-    urls_namespace="aa_desktop_bridge",
-    auth=None,
-    docs_url=None,
-    openapi_url=None,
-)
 
 _core = DesktopBearer([DESKTOP_CORE])
 
@@ -30,6 +30,13 @@ _core = DesktopBearer([DESKTOP_CORE])
 class ScopeOut(Schema):
     name: str
     description: str
+
+
+class DiscoveryModuleOut(Schema):
+    id: str
+    name: str
+    version: str
+    scopes: list[str]
 
 
 class DiscoveryOut(Schema):
@@ -42,6 +49,7 @@ class DiscoveryOut(Schema):
     token_endpoint_path: str
     jwks_uri_path: str
     scopes: list[ScopeOut]
+    modules: list[DiscoveryModuleOut]
     services: dict[str, str]
     signature: str | None
     signature_scheme: str
@@ -83,8 +91,23 @@ class PackageOut(Schema):
     version: str
 
 
+class ModuleScopeOut(Schema):
+    name: str
+    description: str
+    granted: bool
+
+
+class ModuleOut(Schema):
+    id: str
+    name: str
+    version: str
+    path: str
+    scopes: list[ModuleScopeOut]
+
+
 class ModulesOut(Schema):
     links: list[LauncherLinkOut]
+    modules: list[ModuleOut]
     packages: list[PackageOut]
 
 
@@ -94,27 +117,91 @@ def _no_store(response: HttpResponse) -> None:
     response["Referrer-Policy"] = "no-referrer"
 
 
-@api.get("/discovery", response=DiscoveryOut, auth=None)
-def discovery(request: HttpRequest, response: HttpResponse):
-    _no_store(response)
-    return discovery_document()
+def _token_scopes(token) -> set[str]:
+    return set(token.scope.split()) if token is not None and token.scope else set()
 
 
-@api.get("/me", response=MeOut, auth=_core)
-def me(request: HttpRequest, response: HttpResponse):
-    _no_store(response)
-    summary = account_summary(request.user)
-    token = request.auth
-    summary["scopes"] = sorted(token.scope.split()) if token and token.scope else []
-    # Populated when module descriptors exist. The launcher list is separate.
-    summary["modules_available"] = []
-    return summary
+def build_api(
+    hooks: Iterable[object] | None = None,
+    *,
+    urls_namespace: str = "aa_desktop_bridge",
+) -> tuple[NinjaAPI, ModuleRegistry]:
+    """Build the API and mount the modules that pass the checks.
+
+    ``hooks`` overrides the Alliance Auth registry; tests pass fakes.
+    """
+
+    registry = load_modules(registered_module_hooks() if hooks is None else hooks)
+    api = NinjaAPI(
+        title="AA Desktop Bridge",
+        urls_namespace=urls_namespace,
+        auth=None,
+        docs_url=None,
+        openapi_url=None,
+    )
+
+    @api.get("/discovery", response=DiscoveryOut, auth=None)
+    def discovery(request: HttpRequest, response: HttpResponse):
+        _no_store(response)
+        return discovery_document(registry)
+
+    @api.get("/me", response=MeOut, auth=_core)
+    def me(request: HttpRequest, response: HttpResponse):
+        _no_store(response)
+        summary = account_summary(request.user)
+        summary["scopes"] = sorted(_token_scopes(request.auth))
+        summary["modules_available"] = [
+            module.id for module in registry.available_to(request.user)
+        ]
+        return summary
+
+    @api.get("/modules", response=ModulesOut, auth=_core)
+    def modules(request: HttpRequest, response: HttpResponse):
+        _no_store(response)
+        granted = _token_scopes(request.auth)
+        return {
+            "links": links_as_dicts(visible_links(request)),
+            "modules": [
+                {
+                    "id": module.id,
+                    "name": module.name,
+                    "version": module.version,
+                    "path": f"modules/{module.id}/",
+                    "scopes": [
+                        {"name": name, "description": description, "granted": name in granted}
+                        for name, description in sorted(module.scopes.items())
+                    ],
+                }
+                for module in registry.available_to(request.user)
+            ],
+            "packages": registered_packages(),
+        }
+
+    for module in list(registry.mounted):
+        try:
+            api.add_router(f"/modules/{module.id}/", module.router)
+        except Exception as error:  # e.g. a router already attached elsewhere
+            registry.mounted.remove(module)
+            registry.skip(module.id, f"the router could not be mounted ({type(error).__name__})")
+
+    return api, registry
 
 
-@api.get("/modules", response=ModulesOut, auth=_core)
-def modules(request: HttpRequest, response: HttpResponse):
-    _no_store(response)
-    return {
-        "links": links_as_dicts(visible_links(request)),
-        "packages": registered_packages(),
-    }
+_built: tuple[NinjaAPI, ModuleRegistry] | None = None
+_lock = threading.Lock()
+
+
+def get_api() -> NinjaAPI:
+    return _get()[0]
+
+
+def get_registry() -> ModuleRegistry:
+    return _get()[1]
+
+
+def _get() -> tuple[NinjaAPI, ModuleRegistry]:
+    global _built
+    with _lock:
+        if _built is None:
+            _built = build_api()
+        return _built

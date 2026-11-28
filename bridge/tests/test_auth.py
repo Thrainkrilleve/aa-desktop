@@ -79,7 +79,8 @@ def test_valid_token_returns_the_account(client: Client, core_token):
     assert "desktop.core" in body["scopes"]
     assert body["main_character"] is None
     assert body["state"] is None
-    assert body["modules_available"] == []
+    # Which modules are available is covered in test_modules.py.
+    assert isinstance(body["modules_available"], list)
     assert "email" not in body
     assert core_token.token not in response.content.decode()
     assert response["Cache-Control"] == "no-store"
