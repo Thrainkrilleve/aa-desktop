@@ -3,10 +3,17 @@ name: CI
 # Once per pull request update, plus pushes to main. Triggering on every
 # push as well ran the whole matrix twice for each PR push (this repository
 # is private, so Actions minutes are billed; macOS counts 10x, Windows 2x).
+# The desktop job builds on Linux only unless run by hand with all_platforms.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      all_platforms:
+        description: "Also build the desktop app on Windows and macOS"
+        type: boolean
+        default: false
 
 concurrency:
   # A newer push to the same PR cancels the run still going for the old one.
@@ -86,7 +93,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Linux only for PRs and main: Windows and macOS minutes count 2x and
+        # 10x on a private repository. Run this workflow by hand with
+        # "all_platforms" for the full set; release.yml always builds all three.
+        os: ${{ fromJSON(inputs.all_platforms && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
