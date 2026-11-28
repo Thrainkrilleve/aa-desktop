@@ -8,6 +8,7 @@ description = "Server profiles, OIDC login, keychain storage, and the tier-0 lau
 [dependencies]
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+dirs = "6"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 idna = "1"
 jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }

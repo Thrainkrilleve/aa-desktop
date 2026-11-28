@@ -66,6 +66,10 @@ struct Mock {
     reject_module_once: AtomicBool,
     module_calls: AtomicUsize,
     last_upload: Mutex<Option<String>>,
+    /// File names of every upload, in order.
+    uploads: Mutex<Vec<String>>,
+    /// Answer uploads with 429 and Retry-After: 30.
+    throttle_uploads: AtomicBool,
 }
 
 fn spawn_mock(enforce_signature: bool) -> Arc<Mock> {
@@ -87,6 +91,8 @@ fn spawn_mock(enforce_signature: bool) -> Arc<Mock> {
         reject_module_once: AtomicBool::new(false),
         module_calls: AtomicUsize::new(0),
         last_upload: Mutex::new(None),
+        uploads: Mutex::new(Vec::new()),
+        throttle_uploads: AtomicBool::new(false),
     });
     let serve = Arc::clone(&mock);
     std::thread::spawn(move || {
@@ -266,8 +272,31 @@ fn module_route(mock: &Mock, request: &HttpRequest) -> Vec<u8> {
     match (request.method.as_str(), leaf) {
         ("GET", "characters") => respond(200, r#"{"characters":["Pilot One"]}"#),
         ("POST", "upload") => {
+            if mock.throttle_uploads.load(Ordering::SeqCst) {
+                return respond_with(429, r#"{"result":"throttled"}"#, "Retry-After: 30\r\n");
+            }
             *mock.last_upload.lock().expect("lock") = Some(request.body.clone());
-            respond(200, r#"{"result":"created","new_lines":3}"#)
+            let name = request
+                .body
+                .split("filename=\"")
+                .nth(1)
+                .and_then(|rest| rest.split('"').next())
+                .unwrap_or("")
+                .to_string();
+            let mut uploads = mock.uploads.lock().expect("lock");
+            let seen = uploads.contains(&name);
+            uploads.push(name);
+            if seen {
+                respond(
+                    200,
+                    r#"{"result":"updated","new_lines":1,"session_id":1,"session_url":"/pilotstats/session/1/","character":"Pilot One"}"#,
+                )
+            } else {
+                respond(
+                    200,
+                    r#"{"result":"created","new_lines":3,"session_id":1,"session_url":"/pilotstats/session/1/","character":"Pilot One"}"#,
+                )
+            }
         }
         ("GET", "denied") => respond(403, r#"{"detail":"permission_denied"}"#),
         ("GET", "slow") => respond_with(429, r#"{"result":"throttled"}"#, "Retry-After: 7\r\n"),
@@ -824,4 +853,179 @@ fn denying_or_plain(mock: &Arc<Mock>) -> impl FnOnce(&url::Url) -> Result<(), cr
         mock.consented.store(false, Ordering::SeqCst);
         hit(&pairs["redirect_uri"], &pairs["state"])
     }
+}
+
+// --- Gamelog watcher -----------------------------------------------------------
+
+use crate::{GamelogWatcher, WatchState};
+
+const OWN_LOG: &str = "------------------------------------------------------------\r\n  Gamelog\r\n  Listener: Pilot One\r\n  Session Started: 2026.09.14 22:27:51\r\n------------------------------------------------------------\r\n[ 2026.09.14 23:14:14 ] (combat) <b>1022</b> to Example Rat\r\n";
+
+fn other_log() -> String {
+    OWN_LOG.replace("Pilot One", "Somebody Else")
+}
+
+async fn watching(
+    mock: &Arc<Mock>,
+) -> (
+    Arc<App>,
+    Arc<GamelogWatcher>,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    uuid::Uuid,
+) {
+    let (app, dir, id) = signed_in(mock).await;
+    let scope = Arc::new(Mutex::new(None));
+    app.enable_module("pilotstats", consenting_browser(mock, scope))
+        .await
+        .unwrap();
+    let app = Arc::new(app);
+    let logs = dir.join("Gamelogs");
+    std::fs::create_dir_all(&logs).unwrap();
+    let watcher = GamelogWatcher::with_default_folder(Arc::clone(&app), &dir, Some(logs.clone()));
+    watcher.set_enabled(id, true).unwrap();
+    (app, watcher, dir, logs, id)
+}
+
+fn uploads(mock: &Mock) -> Vec<String> {
+    mock.uploads.lock().expect("lock").clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn watcher_sends_own_new_and_grown_logs_only() {
+    let mock = spawn_mock(false);
+    let (_app, watcher, dir, logs, id) = watching(&mock).await;
+    std::fs::write(logs.join("20260914_222751_1.txt"), OWN_LOG).unwrap();
+    std::fs::write(logs.join("20260914_222752_2.txt"), other_log()).unwrap();
+    std::fs::write(logs.join("notes.md"), "not a log").unwrap();
+    std::fs::write(
+        logs.join("20260914_222753_3.txt"),
+        "just text\nno header\n1\n2\n3\n4\n5\n",
+    )
+    .unwrap();
+
+    let status = watcher.scan_once(id).await;
+    assert_eq!(status.state, WatchState::Watching, "{status:?}");
+    assert_eq!(status.sent, 1);
+    assert_eq!(uploads(&mock), vec!["20260914_222751_1.txt"]);
+    let body = mock.last_upload.lock().expect("lock").clone().unwrap();
+    assert!(body.contains("Listener: Pilot One"));
+
+    // Nothing changed: nothing sent.
+    let status = watcher.scan_once(id).await;
+    assert_eq!(status.sent, 0);
+    assert_eq!(uploads(&mock).len(), 1);
+
+    // The log grows: sent again, and Pilot Stats updates the session.
+    let grown = format!("{OWN_LOG}[ 2026.09.14 23:20:00 ] (combat) <b>500</b> to Example Rat\r\n");
+    std::fs::write(logs.join("20260914_222751_1.txt"), grown).unwrap();
+    let status = watcher.scan_once(id).await;
+    assert_eq!(status.sent, 1);
+    assert_eq!(uploads(&mock).len(), 2);
+
+    let view = watcher.view(id);
+    assert!(view.enabled);
+    assert_eq!(view.recent[0].result, "updated");
+    assert_eq!(view.recent[1].result, "created");
+    assert_eq!(
+        view.recent[0].session_path.as_deref(),
+        Some("/pilotstats/session/1/")
+    );
+    // Skipped files are remembered but not listed.
+    assert_eq!(view.recent.len(), 2);
+
+    // State survives a restart and still holds no token or log text.
+    let raw = std::fs::read_to_string(dir.join("gamelogs.json")).unwrap();
+    assert!(raw.contains("20260914_222752_2.txt"));
+    assert!(raw.contains("other_character"));
+    assert!(!raw.contains("example-access-token"));
+    assert!(!raw.contains("combat"));
+    let settings = std::fs::read_to_string(dir.join("watcher.json")).unwrap();
+    assert!(settings.contains("\"enabled\": true"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn watcher_skips_old_logs_unless_asked() {
+    let mock = spawn_mock(false);
+    let (_app, watcher, dir, logs, id) = watching(&mock).await;
+    let path = logs.join("20260101_000000_1.txt");
+    std::fs::write(&path, OWN_LOG).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(10 * 24 * 3600);
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    assert_eq!(watcher.scan_once(id).await.sent, 0);
+    watcher.set_include_older(id, true).unwrap();
+    assert_eq!(watcher.scan_once(id).await.sent, 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn watcher_waits_when_throttled_and_stops_when_turned_off() {
+    let mock = spawn_mock(false);
+    let (app, watcher, dir, logs, id) = watching(&mock).await;
+    std::fs::write(logs.join("20260914_222751_1.txt"), OWN_LOG).unwrap();
+
+    mock.throttle_uploads.store(true, Ordering::SeqCst);
+    let status = watcher.scan_once(id).await;
+    assert_eq!(status.state, WatchState::Throttled);
+    assert!(status.retry_at.unwrap() > chrono::Utc::now() + chrono::Duration::seconds(20));
+    // While throttled, the next scan sends nothing, even once the server would accept.
+    mock.throttle_uploads.store(false, Ordering::SeqCst);
+    let calls = mock.module_calls.load(Ordering::SeqCst);
+    let status = watcher.scan_once(id).await;
+    assert_eq!(status.state, WatchState::Throttled);
+    assert_eq!(mock.module_calls.load(Ordering::SeqCst), calls);
+    // The failed upload was not recorded, so it goes once the wait is over.
+    assert!(watcher.view(id).recent.is_empty());
+
+    // Pause stops everything.
+    watcher.set_enabled(id, true).unwrap(); // clears the wait
+    watcher.set_paused(true);
+    assert_eq!(watcher.scan_once(id).await.state, WatchState::Paused);
+    watcher.set_paused(false);
+    assert_eq!(watcher.scan_once(id).await.sent, 1);
+
+    // Turning Pilot Stats off in the app stops uploads at once.
+    app.disable_module("pilotstats").await.unwrap();
+    std::fs::write(logs.join("20260914_222759_9.txt"), OWN_LOG).unwrap();
+    let before = uploads(&mock).len();
+    let status = watcher.scan_once(id).await;
+    assert_eq!(status.state, WatchState::ModuleOff);
+    assert_eq!(uploads(&mock).len(), before);
+    // And automatic upload cannot be turned on while the module is off.
+    assert!(watcher.set_enabled(id, true).is_err());
+    watcher.set_enabled(id, false).unwrap();
+    assert_eq!(watcher.scan_once(id).await.state, WatchState::Off);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn watcher_reports_a_missing_folder_and_a_lost_scope() {
+    let mock = spawn_mock(false);
+    let (app, watcher, dir, logs, id) = watching(&mock).await;
+    std::fs::remove_dir_all(&logs).unwrap();
+    assert_eq!(watcher.scan_once(id).await.state, WatchState::FolderMissing);
+    assert!(watcher.set_folder(id, Some(dir.join("nope"))).is_err());
+    std::fs::create_dir_all(&logs).unwrap();
+    std::fs::write(logs.join("20260914_222751_1.txt"), OWN_LOG).unwrap();
+
+    // A new grant without the scope: the watcher asks for consent, sends nothing.
+    app.sign_out().await.unwrap();
+    app.sign_in(denying_or_plain(&mock)).await.unwrap();
+    let status = watcher.scan_once(id).await;
+    assert_eq!(status.state, WatchState::NeedsConsent, "{status:?}");
+    assert!(uploads(&mock).is_empty());
+
+    // Signed out: says so, sends nothing.
+    app.sign_out().await.unwrap();
+    watcher.set_enabled(id, true).unwrap();
+    let status = watcher.scan_once(id).await;
+    assert_eq!(status.state, WatchState::SignedOut, "{status:?}");
+    assert!(uploads(&mock).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -756,7 +756,7 @@ impl App {
         Ok((links, modules))
     }
 
-    fn profile(&self, id: Uuid) -> Result<ServerProfile, CoreError> {
+    pub(crate) fn profile(&self, id: Uuid) -> Result<ServerProfile, CoreError> {
         let profiles = self.profiles.lock().expect("profiles");
         profiles
             .servers()
