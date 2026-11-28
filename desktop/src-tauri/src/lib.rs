@@ -10,6 +10,7 @@
 
 mod commands;
 mod tray;
+mod updates;
 
 use aa_desktop_core::{App, GamelogWatcher};
 use std::sync::Arc;
@@ -25,6 +26,9 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::show_main(app);
         }))
+        // Updates are checked and installed from Rust (updates.rs); none of the
+        // plugin's own commands are granted to the window.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![BACKGROUND_ARG]),
@@ -44,6 +48,7 @@ pub fn run() {
             app.manage(Arc::clone(&watcher));
             tauri::async_runtime::spawn(watcher.run());
             tray::build(app.handle())?;
+            updates::init(app.handle());
             if std::env::args().any(|arg| arg == BACKGROUND_ARG) {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.hide();
@@ -84,6 +89,9 @@ pub fn run() {
             commands::pilotstats_open_session,
             commands::autostart_enabled,
             commands::set_autostart,
+            commands::update_status,
+            commands::update_check,
+            commands::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("AA Desktop failed to start");

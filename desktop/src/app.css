@@ -176,3 +176,18 @@ label {
 .results li span:first-child {
   font-weight: 600;
 }
+
+.version {
+  margin-top: auto;
+}
+
+.version button {
+  display: block;
+  margin-top: 6px;
+}
+
+.notes {
+  max-height: 200px;
+  overflow: auto;
+  white-space: pre-wrap;
+}

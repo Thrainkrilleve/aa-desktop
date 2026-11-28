@@ -25,6 +25,9 @@
     "allow-pilotstats-set-paused",
     "allow-pilotstats-open-session",
     "allow-autostart-enabled",
-    "allow-set-autostart"
+    "allow-set-autostart",
+    "allow-update-status",
+    "allow-update-check",
+    "allow-update-install"
   ]
 }

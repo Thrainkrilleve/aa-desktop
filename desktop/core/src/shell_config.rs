@@ -24,6 +24,7 @@ fn shell_csp_and_capabilities_stay_minimal() {
         "dialog:",
         "autostart:",
         "single-instance:",
+        "updater:",
         "$home",
         "**",
         "core:default",

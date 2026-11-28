@@ -95,6 +95,16 @@ export type WatchView = {
   recent: RecentResult[];
 };
 
+export type UpdateView = {
+  currentVersion: string;
+  enabled: boolean;
+  available: string | null;
+  notes: string | null;
+  checkedAt: number | null;
+  error: string | null;
+  installing: boolean;
+};
+
 type CommandError = { message: string };
 
 function message(error: unknown): string {
@@ -144,4 +154,7 @@ export const api = {
   pilotstatsOpenSession: (path: string) => call<void>("pilotstats_open_session", { path }),
   autostartEnabled: () => call<boolean>("autostart_enabled"),
   setAutostart: (enabled: boolean) => call<boolean>("set_autostart", { enabled }),
+  updateStatus: () => call<UpdateView>("update_status"),
+  updateCheck: () => call<UpdateView>("update_check"),
+  updateInstall: () => call<void>("update_install"),
 };

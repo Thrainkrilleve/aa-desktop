@@ -1,4 +1,5 @@
 use crate::tray::PauseItem;
+use crate::updates::{self, UpdateView};
 use aa_desktop_core::{
     App, CoreError, GamelogWatcher, LauncherLinkView, ModuleView, RuntimeConfig, ServerPreview,
     ServerView, SessionView, WatchView,
@@ -255,4 +256,23 @@ pub fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, CmdError> {
     };
     result.map_err(|_| cmd_error("the start-up setting could not be changed"))?;
     Ok(manager.is_enabled().unwrap_or(enabled))
+}
+
+#[tauri::command]
+pub fn update_status(app: AppHandle) -> UpdateView {
+    updates::view(&app)
+}
+
+#[tauri::command]
+pub async fn update_check(app: AppHandle) -> UpdateView {
+    updates::check(&app).await
+}
+
+/// Installs the update the last check found, after the user clicked Install.
+/// On success the app restarts and this never returns.
+#[tauri::command]
+pub async fn update_install(app: AppHandle) -> Result<(), CmdError> {
+    updates::install(&app)
+        .await
+        .map_err(|message| CmdError { message })
 }

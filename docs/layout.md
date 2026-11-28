@@ -62,10 +62,19 @@ Profiles are `servers.json` in the app config directory: display name, origin, a
   - `gamelogs.json`: per server, file name → size, character and last result, plus the last 50 results.
   - Neither holds log text or tokens; both writers refuse token-looking content. File names read back from disk are checked before they are used as paths.
 
+## Releases and updates
+
+| Path | Role |
+| --- | --- |
+| `desktop/src-tauri/src/updates.rs` | Update check (start + every 6 h) and install after the user clicks. Signature checked against the current key, then the next. No updater commands for the window. |
+| `.github/workflows/release.yml` | On a `v*` tag, in the protected `release` environment: build installers, sign update files, publish with `latest.json` to the public releases repository. |
+| `scripts/make_latest_json.py` | Collects the bundles under space-free names and writes `latest.json`. |
+| `docs/release.md` | Key generation, the releases repository, the environment, and code signing. |
+
 ## Seams left for later phases
 
 - Signed `.aamod` packages: `desktop/core/src/packages.rs` (`PackageInstall`) and `registered_packages()` on the bridge. Discovery sets `signature_enforced` to false. If a server sends `true`, this client refuses the document instead of skipping the check.
 - Tier 1 declarative manifests and tier 2 Python adapters: `bridge/aa_desktop_bridge/adapters.py`. The launcher only emits `kind: "link"`.
-- Wormhole sidecar, notifications polling, and the updater are not in this phase. The core does not spawn another process.
+- Wormhole sidecar and notifications polling are not built yet. The core does not spawn another process.
 
 Module webviews are not created. The shell is one window.
