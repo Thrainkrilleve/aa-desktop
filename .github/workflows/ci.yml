@@ -20,6 +20,59 @@ jobs:
           python -m pip install -e "./bridge[dev]"
           pytest bridge
 
+  # Runs Pilot Stats' own test suite with this bridge installed, so its
+  # AA Desktop routes (aa_pilotstats/tests/test_desktop.py) are tested here.
+  # Pilot Stats' public CI skips them because it cannot install the bridge,
+  # which is not on PyPI yet. Pilot Stats is public, so no secret is needed.
+  modules-integration:
+    runs-on: ubuntu-latest
+    env:
+      PILOTSTATS_REPO: https://github.com/Thrainkrilleve/Pilotstats.git
+      # Pilot Stats' main branch, which has the AA Desktop routes.
+      PILOTSTATS_REF: refs/heads/main
+    services:
+      redis:
+        image: redis:7.4
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: MySQL client build dependencies for Alliance Auth
+        run: sudo apt-get update && sudo apt-get install -y pkg-config default-libmysqlclient-dev build-essential
+      - name: Fetch Pilot Stats
+        run: |
+          git init -q pilotstats
+          git -C pilotstats fetch -q --depth 1 "$PILOTSTATS_REPO" "$PILOTSTATS_REF"
+          git -C pilotstats checkout -q FETCH_HEAD
+          git -C pilotstats log -1 --format="Pilot Stats at %H"
+      - name: Install Alliance Auth, Pilot Stats and the bridge
+        run: |
+          python -m pip install --upgrade pip
+          # Same pins as Pilot Stats' own CI.
+          pip install "allianceauth==5.6.0" "django-sri<1"
+          pip install -e ./pilotstats --no-deps
+          pip install -e ./bridge
+      - name: Pilot Stats tests with the bridge (none may skip)
+        working-directory: pilotstats
+        env:
+          DJANGO_SETTINGS_MODULE: settings_dev
+        run: |
+          python manage.py test aa_pilotstats --verbosity=2 2>&1 | tee ../pilotstats-tests.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          grep -q "test_desktop" ../pilotstats-tests.txt || { echo "::error::test_desktop did not run"; exit 1; }
+          if grep -qE "[.]{3} skipped|skipped=" ../pilotstats-tests.txt; then
+            echo "::error::Some Pilot Stats tests skipped; the bridge was not picked up."
+            exit 1
+          fi
+
   desktop:
     strategy:
       fail-fast: false
