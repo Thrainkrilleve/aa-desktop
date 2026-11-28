@@ -20,6 +20,10 @@ const LOGIN_SCOPE: &str = "openid profile offline_access desktop.core";
 #[derive(Debug, Clone)]
 pub struct Discovered {
     pub client_id: String,
+    /// Scope names in the server's discovery catalogue. Module scopes the
+    /// server no longer lists are left out of sign-in, so a removed module
+    /// cannot make the authorize request fail.
+    pub scopes: HashSet<String>,
     pub authorize: Url,
     pub token: Url,
     pub jwks: Url,
@@ -94,8 +98,15 @@ pub async fn discover(http: &Client, base: &Url) -> Result<Discovered, CoreError
     if !same_origin(&issuer_url, base) {
         return Err(CoreError::msg("the OpenID issuer is not this server"));
     }
+    let scopes = bridge
+        .scopes
+        .iter()
+        .map(|scope| scope.name.clone())
+        .filter(|name| name.len() <= 100)
+        .collect();
     Ok(Discovered {
         client_id,
+        scopes,
         authorize,
         token,
         jwks,
@@ -106,7 +117,26 @@ pub async fn discover(http: &Client, base: &Url) -> Result<Discovered, CoreError
     })
 }
 
-pub fn start_login(discovered: &Discovered, redirect_uri: &str) -> PendingLogin {
+/// The scope string for sign-in: the base scopes plus each module scope the
+/// user turned on that the server still lists, sorted.
+pub fn login_scope(discovered: &Discovered, module_scopes: &[String]) -> String {
+    let mut extra: Vec<&str> = module_scopes
+        .iter()
+        .map(String::as_str)
+        .filter(|scope| crate::modules::valid_module_scope(scope))
+        .filter(|scope| discovered.scopes.contains(*scope))
+        .collect();
+    extra.sort_unstable();
+    extra.dedup();
+    let mut scope = LOGIN_SCOPE.to_string();
+    for name in extra {
+        scope.push(' ');
+        scope.push_str(name);
+    }
+    scope
+}
+
+pub fn start_login(discovered: &Discovered, redirect_uri: &str, scope: &str) -> PendingLogin {
     let verifier = pkce::new_verifier();
     let challenge = pkce::code_challenge_s256(&verifier);
     let state = pkce::new_opaque();
@@ -117,7 +147,7 @@ pub fn start_login(discovered: &Discovered, redirect_uri: &str) -> PendingLogin 
         query.append_pair("response_type", "code");
         query.append_pair("client_id", &discovered.client_id);
         query.append_pair("redirect_uri", redirect_uri);
-        query.append_pair("scope", LOGIN_SCOPE);
+        query.append_pair("scope", scope);
         query.append_pair("state", &state);
         query.append_pair("nonce", &nonce);
         query.append_pair("code_challenge", &challenge);
@@ -293,6 +323,8 @@ pub fn validate_id_token(
 #[derive(Debug, Deserialize)]
 struct BridgeDiscovery {
     api_version: u32,
+    #[serde(default)]
+    scopes: Vec<DiscoveryScope>,
     client_id: Option<String>,
     issuer_path: String,
     #[allow(dead_code)]
@@ -302,6 +334,11 @@ struct BridgeDiscovery {
     #[allow(dead_code)]
     jwks_uri_path: String,
     signature_enforced: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct DiscoveryScope {
+    name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -580,6 +617,7 @@ mod tests {
     fn authorize_url_carries_s256_and_not_the_verifier() {
         let discovered = Discovered {
             client_id: "example-desktop-public-client".to_string(),
+            scopes: HashSet::new(),
             authorize: Url::parse("https://auth.example.com/o/authorize/").unwrap(),
             token: Url::parse("https://auth.example.com/o/token/").unwrap(),
             jwks: Url::parse("https://auth.example.com/o/.well-known/jwks.json").unwrap(),
@@ -588,7 +626,11 @@ mod tests {
             modules: Url::parse("https://auth.example.com/api/desktop/v1/modules").unwrap(),
             revoke: Url::parse("https://auth.example.com/o/revoke_token/").unwrap(),
         };
-        let pending = start_login(&discovered, "http://127.0.0.1:9/callback");
+        let pending = start_login(
+            &discovered,
+            "http://127.0.0.1:9/callback",
+            &login_scope(&discovered, &[]),
+        );
         let text = pending.authorize_url.as_str();
         assert!(text.contains("code_challenge_method=S256"));
         assert!(text.contains("example-desktop-public-client"));
@@ -597,5 +639,53 @@ mod tests {
         assert!(text.contains("prompt=select_account"));
         let challenge = pkce::code_challenge_s256(&pending.verifier);
         assert!(text.contains(&challenge));
+    }
+
+    #[test]
+    fn login_scope_adds_only_listed_module_scopes() {
+        let mut discovered = Discovered {
+            client_id: "example-desktop-public-client".to_string(),
+            scopes: HashSet::from([
+                "desktop.core".to_string(),
+                "desktop.pilotstats.upload".to_string(),
+                "desktop.example.read".to_string(),
+            ]),
+            authorize: Url::parse("https://auth.example.com/o/authorize/").unwrap(),
+            token: Url::parse("https://auth.example.com/o/token/").unwrap(),
+            jwks: Url::parse("https://auth.example.com/o/.well-known/jwks.json").unwrap(),
+            issuer: "https://auth.example.com/o".to_string(),
+            me: Url::parse("https://auth.example.com/api/desktop/v1/me").unwrap(),
+            modules: Url::parse("https://auth.example.com/api/desktop/v1/modules").unwrap(),
+            revoke: Url::parse("https://auth.example.com/o/revoke_token/").unwrap(),
+        };
+        let enabled = vec![
+            "desktop.pilotstats.upload".to_string(),
+            "desktop.removed.read".to_string(),
+            "desktop.example.read".to_string(),
+        ];
+        assert_eq!(
+            login_scope(&discovered, &enabled),
+            "openid profile offline_access desktop.core desktop.example.read desktop.pilotstats.upload"
+        );
+        assert_eq!(login_scope(&discovered, &[]), LOGIN_SCOPE);
+        discovered.scopes.insert("openid email".to_string());
+        // Only module-shaped names are ever added, whatever the server lists.
+        assert_eq!(
+            login_scope(&discovered, &["openid email".to_string()]),
+            LOGIN_SCOPE
+        );
+        let pending = start_login(
+            &discovered,
+            "http://127.0.0.1:9/callback",
+            &login_scope(&discovered, &enabled),
+        );
+        let scope: String = pending
+            .authorize_url
+            .query_pairs()
+            .find(|(key, _)| key == "scope")
+            .map(|(_, value)| value.into_owned())
+            .unwrap();
+        assert!(scope.ends_with("desktop.pilotstats.upload"));
+        assert!(!scope.contains("removed"));
     }
 }

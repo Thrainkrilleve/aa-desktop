@@ -30,6 +30,7 @@ export type SessionView = {
   mainCharacter: string | null;
   stateName: string | null;
   warning: string | null;
+  scopes: string[];
 };
 
 export type LauncherLink = {

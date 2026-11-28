@@ -10,9 +10,10 @@ This repository is phase 1 of AA Desktop: a Tauri shell, browser OIDC login, the
 | `desktop/src-tauri/` | Window, CSP, and the capability file. Commands forward into the core. |
 | `desktop/src-tauri/capabilities/main.json` | The only capability. It names shell commands. There is no `fs`, `shell`, `http`, or `opener` permission. |
 | `desktop/src-tauri/tauri.conf.json` | Production CSP and the dev CSP. Neither uses `unsafe-inline` or `unsafe-eval`. |
-| `desktop/core/` | Server profiles, PKCE, the loopback redirect, ID-token checks, the keychain trait, and launcher URLs. Tested without a webview. |
+| `desktop/core/` | Server profiles, PKCE, the loopback redirect, ID-token checks, the keychain trait, launcher URLs, and module calls. Tested without a webview. |
+| `desktop/core/src/modules.rs` | Module descriptors from `GET /modules` (re-checked), module scope names, and the namespace check for module paths. |
 
-Profiles are `servers.json` in the app config directory (display name and origin only). `config.json` holds one flag, `allowHttpLocalhost`, default false. Refresh tokens go to the OS keychain under the service `com.example.aadesktop.refresh`, keyed by the profile id. If the keychain cannot be used, the refresh token stays in memory and the shell says so. There is no file fallback.
+Profiles are `servers.json` in the app config directory: display name, origin, and `moduleScopes`, the module scope names the user turned on (no tokens). `config.json` holds one flag, `allowHttpLocalhost`, default false. Refresh tokens go to the OS keychain under the service `com.example.aadesktop.refresh`, keyed by the profile id. If the keychain cannot be used, the refresh token stays in memory and the shell says so. There is no file fallback.
 
 ## Bridge
 
@@ -24,6 +25,18 @@ Profiles are `servers.json` in the app config directory (display name and origin
 | `bridge/aa_desktop_bridge/discovery.py` | Public document: API version, public client id, OIDC paths. `signature_enforced` is false. |
 | `bridge/aa_desktop_bridge/adapters.py` | Seam. `desktop_module_hook` and `registered_packages()` stay empty. |
 | `bridge/aa_desktop_bridge/scopes.py` | `desktop.core` is enforced. Later scope names are listed and unused. |
+
+## Module scopes and calls
+
+- Sign-in asks for `openid profile offline_access desktop.core` plus each scope in the profile's `moduleScopes` that the server's discovery document still lists. A module the server dropped therefore cannot make sign-in fail.
+- `App::enable_module` adds a module's scopes and, if the token does not hold them yet, runs the browser sign-in again for consent. If the user cancels, or the server does not grant the scopes, the module stays off and `moduleScopes` is restored. `App::disable_module` removes them; calls stop at once and the token loses the scope at the next sign-in.
+- `App::module_request(server, module, method, path, body)` is the only way the core calls a module route.
+  - The module must be listed by the server for this user and turned on locally.
+  - `path` is relative to `modules/<id>/`. `..`, empty segments, percent-encoding, queries and absolute URLs are refused before anything is sent.
+  - The bearer token is added in Rust. A 401 refreshes once (single flight per server) and retries once.
+  - Errors come back typed: 403 `insufficient_scope` is `NeedsConsent`, other 403s are `Forbidden`, 429 is `Throttled { retry_after }`, and a non-JSON body is an error.
+  - Bodies are JSON or one multipart file, capped at 32 MiB.
+- None of this is a webview command yet. The shell gets narrow commands for it with the Pilot Stats panel.
 
 ## Seams left for later phases
 

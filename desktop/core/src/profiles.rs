@@ -1,8 +1,8 @@
 //! Server profiles on disk.
 //!
-//! The file holds names and URLs only. Refresh tokens never have a field
-//! here, and the writer refuses to be pointed at a path outside the app
-//! config directory it was given.
+//! The file holds names, URLs, and the module scope names the user turned
+//! on. Refresh tokens never have a field here, and the writer refuses to be
+//! pointed at a path outside the app config directory it was given.
 
 use crate::url_policy::ServerOrigin;
 use crate::CoreError;
@@ -24,6 +24,11 @@ pub struct ServerProfile {
     pub mixed_script: bool,
     pub development: bool,
     pub created_at: DateTime<Utc>,
+    /// Module scopes (`desktop.<module>[.<name>]`) the user turned on for this
+    /// server. Sign-in asks for these on top of the base scopes. Older files
+    /// have no such field and load as an empty list.
+    #[serde(default)]
+    pub module_scopes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,6 +105,7 @@ impl ProfileStore {
             mixed_script: origin.mixed_script,
             development: origin.development,
             created_at: Utc::now(),
+            module_scopes: Vec::new(),
         };
         self.servers.push(profile.clone());
         self.active_id = Some(profile.id);
@@ -126,6 +132,28 @@ impl ProfileStore {
             return Err(CoreError::msg("that server is not in the list"));
         }
         self.active_id = Some(id);
+        self.save()
+    }
+
+    /// Replace the module scopes for `id`. Names are checked with
+    /// [`crate::modules::valid_module_scope`], sorted, and de-duplicated.
+    pub fn set_module_scopes(&mut self, id: Uuid, scopes: Vec<String>) -> Result<(), CoreError> {
+        let mut scopes = scopes;
+        if scopes.len() > crate::modules::MAX_MODULE_SCOPES
+            || !scopes
+                .iter()
+                .all(|scope| crate::modules::valid_module_scope(scope))
+        {
+            return Err(CoreError::msg("a module scope name was not valid"));
+        }
+        scopes.sort();
+        scopes.dedup();
+        let server = self
+            .servers
+            .iter_mut()
+            .find(|server| server.id == id)
+            .ok_or_else(|| CoreError::msg("that server is not in the list"))?;
+        server.module_scopes = scopes;
         self.save()
     }
 
@@ -203,6 +231,46 @@ mod tests {
         assert!(!raw.contains("code_verifier"));
         let loaded = ProfileStore::load(&dir).unwrap();
         assert_eq!(loaded.active().unwrap().id, profile.id);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn module_scopes_round_trip_and_old_files_still_load() {
+        let dir = std::env::temp_dir().join(format!("aa-desktop-scopes-{}", Uuid::new_v4()));
+        let mut store = ProfileStore::load(&dir).unwrap();
+        let origin = parse_server_url("https://auth.example.com", false).unwrap();
+        let profile = store.insert("Example", origin).unwrap();
+        store
+            .set_module_scopes(
+                profile.id,
+                vec![
+                    "desktop.pilotstats.upload".to_string(),
+                    "desktop.example".to_string(),
+                    "desktop.pilotstats.upload".to_string(),
+                ],
+            )
+            .unwrap();
+        let loaded = ProfileStore::load(&dir).unwrap();
+        assert_eq!(
+            loaded.active().unwrap().module_scopes,
+            vec!["desktop.example", "desktop.pilotstats.upload"]
+        );
+        for bad in [
+            "desktop.core",
+            "openid",
+            "desktop.Pilot.upload",
+            "desktop.x y",
+            "",
+        ] {
+            assert!(store
+                .set_module_scopes(profile.id, vec![bad.to_string()])
+                .is_err());
+        }
+
+        let old = r#"{"version":1,"activeId":null,"servers":[{"id":"6f9c1d2e-0000-4000-8000-000000000001","displayName":"Old","baseUrl":"https://auth.example.com","hostUnicode":"auth.example.com","hostAscii":"auth.example.com","mixedScript":false,"development":false,"createdAt":"2026-11-26T00:00:00Z"}]}"#;
+        std::fs::write(dir.join("servers.json"), old).unwrap();
+        let loaded = ProfileStore::load(&dir).unwrap();
+        assert!(loaded.servers()[0].module_scopes.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

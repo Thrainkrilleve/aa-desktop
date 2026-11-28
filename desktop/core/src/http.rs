@@ -65,6 +65,92 @@ pub async fn get_authed(
     read_limited(response, limit, true).await
 }
 
+/// A module call's answer before the core interprets it.
+pub struct ModuleReply {
+    pub status: StatusCode,
+    pub retry_after: Option<String>,
+    pub json: bool,
+    pub body: Vec<u8>,
+}
+
+/// Send one module call with a bearer token. Redirects are refused (the
+/// client never follows them). Uploads get a longer timeout than the default.
+pub async fn send_module(
+    http: &Client,
+    method: crate::modules::ModuleMethod,
+    url: &Url,
+    bearer: &str,
+    body: &crate::modules::ModuleBody,
+    limit: usize,
+) -> Result<ModuleReply, CoreError> {
+    use crate::modules::{ModuleBody, ModuleMethod, MAX_MODULE_BODY};
+
+    let method = match method {
+        ModuleMethod::Get => Method::GET,
+        ModuleMethod::Post => Method::POST,
+    };
+    let mut request = http
+        .request(method, url.clone())
+        .bearer_auth(bearer)
+        .header(reqwest::header::ACCEPT, "application/json");
+    match body {
+        ModuleBody::None => {}
+        ModuleBody::Json(value) => {
+            let bytes = serde_json::to_vec(value)
+                .map_err(|_| CoreError::msg("the request body could not be encoded"))?;
+            if bytes.len() > MAX_MODULE_BODY {
+                return Err(CoreError::msg("the request body is too large"));
+            }
+            request = request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(bytes);
+        }
+        ModuleBody::File {
+            field,
+            file_name,
+            bytes,
+        } => {
+            if bytes.len() > MAX_MODULE_BODY {
+                return Err(CoreError::msg("the file is too large to send"));
+            }
+            let part = reqwest::multipart::Part::bytes(bytes.clone())
+                .file_name(file_name.clone())
+                .mime_str("text/plain")
+                .map_err(|_| CoreError::msg("the file could not be attached"))?;
+            request = request
+                .multipart(reqwest::multipart::Form::new().part(field.clone(), part))
+                .timeout(Duration::from_secs(120));
+        }
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|_| CoreError::msg(connect_message(url)))?;
+    let status = response.status();
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let json = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(';')
+                .next()
+                .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
+        });
+    let body = read_limited(response, limit, false).await?;
+    Ok(ModuleReply {
+        status,
+        retry_after,
+        json,
+        body,
+    })
+}
+
 async fn read_limited(
     response: Response,
     limit: usize,
