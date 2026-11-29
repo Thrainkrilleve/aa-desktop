@@ -47,24 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check the tag matches the app version
-        run: |
-          python3 - <<'PY'
-          import json, os, tomllib
-          conf = json.load(open("desktop/src-tauri/tauri.conf.json"))
-          cargo = tomllib.load(open("desktop/src-tauri/Cargo.toml", "rb"))
-          package = json.load(open("desktop/package.json"))
-          version = conf["version"]
-          if cargo["package"]["version"] != version or package["version"] != version:
-              raise SystemExit("tauri.conf.json, Cargo.toml, and package.json versions differ")
-          expected = f"v{version}"
-          if os.environ["GITHUB_REF_NAME"] != expected:
-              raise SystemExit(f"tag {os.environ['GITHUB_REF_NAME']} does not match version {version} (expected {expected})")
-          endpoint = "https://github.com/Thrainkrilleve/aa-desktop/releases/latest/download/latest.json"
-          if conf["plugins"]["updater"]["endpoints"] != [endpoint]:
-              raise SystemExit("updater endpoint is not this repository's latest.json")
-          if conf["bundle"]["createUpdaterArtifacts"] is not True:
-              raise SystemExit("createUpdaterArtifacts must be true")
-          PY
+        run: python3 scripts/read_version.py desktop-tag "$GITHUB_REF_NAME"
       - name: Check the release settings are present
         env:
           PUBKEY: ${{ vars.AA_DESKTOP_UPDATER_PUBKEY }}
