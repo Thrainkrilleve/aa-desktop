@@ -10,6 +10,7 @@
 //! The app never installs or restarts on its own: the shell shows the new
 //! version, and the user clicks Update & Restart.
 
+use base64::Engine;
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::Mutex;
@@ -245,15 +246,64 @@ fn pubkey_from_config() -> Option<String> {
         .and_then(minisign_key)
 }
 
+/// A Tauri updater public key.
+///
+/// `tauri signer generate` writes a `.pub` file that is the base64 encoding of
+/// the minisign public key (`untrusted comment: minisign public key…` and a
+/// line starting with `RW`). `plugins.updater.pubkey` must be that base64
+/// string. A raw minisign key is accepted too and returned already encoded,
+/// so the updater plugin can decode it.
 fn minisign_key(raw: &str) -> Option<String> {
     let raw = raw.trim();
-    if raw.is_empty() || raw.contains("REPLACE") {
+    if raw.is_empty() || raw.contains("REPLACE") || raw.len() > 8192 {
         return None;
     }
-    raw.lines()
-        .map(str::trim)
-        .find(|line| line.starts_with("RW") && line.len() >= 40)
-        .map(str::to_string)
+    let compact: String = raw.split_whitespace().collect();
+    if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&compact) {
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            if text.contains("untrusted comment") && has_key_line(text) {
+                return Some(compact);
+            }
+        }
+    }
+    if has_key_line(raw) {
+        return Some(base64::engine::general_purpose::STANDARD.encode(raw.as_bytes()));
+    }
+    None
+}
+
+fn has_key_line(text: &str) -> bool {
+    text.lines().map(str::trim).any(|line| {
+        line.len() >= 42
+            && line.starts_with("RW")
+            && line
+                .bytes()
+                .skip(2)
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::minisign_key;
+    use base64::Engine;
+
+    const RAW: &str = "untrusted comment: minisign public key: A49EF4746FA6E6D7\nRWTX5qZvdPSepDGWg2bz8n6ArQnBMwgQK1geVosorcbLzcunD+KJ+cYe\n";
+
+    #[test]
+    fn accepts_the_base64_pub_file_from_tauri_signer() {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(RAW.trim().as_bytes());
+        assert!(encoded.starts_with("dW50cnVzdGVk"));
+        assert_eq!(minisign_key(&encoded).as_deref(), Some(encoded.as_str()));
+        assert_eq!(minisign_key(RAW).as_deref(), Some(encoded.as_str()));
+    }
+
+    #[test]
+    fn rejects_a_string_that_is_not_a_public_key() {
+        assert_eq!(minisign_key(""), None);
+        assert_eq!(minisign_key("RW"), None);
+        assert_eq!(minisign_key("not-a-key"), None);
+    }
 }
 
 fn plain_notes(notes: &str) -> String {

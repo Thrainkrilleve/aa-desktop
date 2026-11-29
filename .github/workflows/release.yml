@@ -53,7 +53,7 @@ jobs:
           PUBKEY: ${{ vars.AA_DESKTOP_UPDATER_PUBKEY }}
           HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
-          case "$PUBKEY" in *RW*) ;; *) echo "::error::Set AA_DESKTOP_UPDATER_PUBKEY on the release environment to the minisign public key."; exit 1;; esac
+          python3 scripts/updater_pubkey.py
           [ "$HAS_KEY" = "true" ] || { echo "::error::Set the TAURI_SIGNING_PRIVATE_KEY secret on the release environment."; exit 1; }
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4

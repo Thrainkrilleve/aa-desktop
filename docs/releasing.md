@@ -19,8 +19,10 @@ npm run tauri signer generate -w ~/.tauri/aa-desktop-updates.key
 
 The `.key.pub` file is the public key. Put it in one of these places:
 
-- `plugins.updater.pubkey` in `desktop/src-tauri/tauri.conf.json` (the whole `.pub` file, or the line that starts with `RW`), or
+- `plugins.updater.pubkey` in `desktop/src-tauri/tauri.conf.json`, or
 - the `AA_DESKTOP_UPDATER_PUBKEY` variable on the `release` environment. The workflow copies that into the release build.
+
+Paste the `.pub` file as `tauri signer generate` wrote it. That file is one base64 line (`dW50cnVzdGVkIGNvbW1lbnQ6…`). Decoded, it is `untrusted comment: minisign public key…` and a line starting with `RW`. Tauri expects the base64 line, not the decoded text. A raw minisign key is accepted as well.
 
 An empty pubkey is valid for local compiles and for CI. Those builds do not check for updates. A `v*` release refuses to run until the public key and the private key are both set.
 
