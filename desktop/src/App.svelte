@@ -14,10 +14,19 @@
     type WatchView,
   } from "./lib/api";
   import type { Route } from "./lib/routes";
+  import { sessionIdOf } from "./lib/pilotstats";
+  import Compare from "./routes/Compare.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
+  import Events from "./routes/Events.svelte";
+  import FleetDetail from "./routes/FleetDetail.svelte";
+  import Fleets from "./routes/Fleets.svelte";
+  import Leaderboard from "./routes/Leaderboard.svelte";
   import LogUploader from "./routes/LogUploader.svelte";
-  import ReadShell from "./routes/ReadShell.svelte";
+  import MyStats from "./routes/MyStats.svelte";
+  import Privacy from "./routes/Privacy.svelte";
   import Servers from "./routes/Servers.svelte";
+  import SessionDetail from "./routes/SessionDetail.svelte";
+  import Uploads from "./routes/Uploads.svelte";
   import Inspector, { type Selection } from "./shell/Inspector.svelte";
   import ModuleRail from "./shell/ModuleRail.svelte";
   import ServerRail from "./shell/ServerRail.svelte";
@@ -39,6 +48,9 @@
   let update = $state<UpdateView | null>(null);
   let watch = $state<WatchView | null>(null);
   let route = $state<Route>("dashboard");
+  let sessionFocus = $state(0);
+  let fleetFocus = $state(0);
+  let compareIds = $state<number[]>([]);
   let selection = $state<Selection>(null);
   let inspectorOpen = $state(true);
   let narrow = $state(false);
@@ -312,6 +324,62 @@
   function chooseUpload(result: RecentResult) {
     selection = { kind: "upload", result };
     inspectorOpen = true;
+    const id = sessionIdOf(result);
+    if (id) {
+      openSession(id);
+    }
+  }
+
+  function openSession(id: number) {
+    sessionFocus = id;
+    route = "session";
+    inspectorOpen = true;
+  }
+
+  function inspect(title: string, lines: string[], sessionId: number | null) {
+    selection = { kind: "summary", title, lines, sessionId };
+    inspectorOpen = true;
+  }
+
+  function openFleet(id: number) {
+    fleetFocus = id;
+    route = "fleet";
+  }
+
+  function openCompare(ids: number[]) {
+    compareIds = ids;
+    route = "compare";
+  }
+
+  async function approveRead() {
+    error = "";
+    busy = "read";
+    try {
+      modules = await api.pilotstatsEnableRead();
+    } catch (caught) {
+      fail(caught);
+    } finally {
+      busy = "";
+    }
+  }
+
+  async function openStatus() {
+    error = "";
+    try {
+      await api.pilotstatsOpenPage("status");
+    } catch (caught) {
+      fail(caught);
+    }
+  }
+
+  async function resync() {
+    error = "";
+    try {
+      watch = await api.pilotstatsResync();
+    } catch (caught) {
+      fail(caught);
+      await refreshWatch();
+    }
   }
 </script>
 
@@ -327,6 +395,7 @@
       route = next;
     }}
     onadmin={openAdmin}
+    onstatus={openStatus}
   />
   <main class="workspace">
     <div class="workspace-bar">
@@ -341,17 +410,39 @@
       <div class="banner error">{error}</div>
     {/if}
     {#if route === "dashboard"}
-      <Dashboard {session} {modules} {watch} oncharacter={chooseCharacter} onupload={chooseUpload} />
+      <Dashboard
+        {session}
+        {modules}
+        {watch}
+        oncharacter={chooseCharacter}
+        onupload={chooseUpload}
+        onapprove={approveRead}
+        onsession={openSession}
+      />
     {:else if route === "leaderboard"}
-      <ReadShell
-        title="Leaderboard"
-        detail="The Pilot Stats leaderboard will read this server's desktop API. That read endpoint is not wired in this build."
-      />
+      <Leaderboard onapprove={approveRead} oninspect={inspect} />
     {:else if route === "my-stats"}
-      <ReadShell
-        title="My Stats"
-        detail="Your Pilot Stats summary will read this server's desktop API. That read endpoint is not wired in this build."
-      />
+      <MyStats onapprove={approveRead} onsession={openSession} />
+    {:else if route === "events"}
+      <Events onapprove={approveRead} onsession={openSession} />
+    {:else if route === "fleets"}
+      <Fleets onapprove={approveRead} onfleet={openFleet} />
+    {:else if route === "fleet"}
+      {#key fleetFocus}
+        <FleetDetail id={fleetFocus} onapprove={approveRead} onsession={openSession} />
+      {/key}
+    {:else if route === "uploads"}
+      <Uploads onapprove={approveRead} onsession={openSession} oncompare={openCompare} oninspect={inspect} />
+    {:else if route === "privacy"}
+      <Privacy onapprove={approveRead} />
+    {:else if route === "session"}
+      {#key sessionFocus}
+        <SessionDetail id={sessionFocus} onapprove={approveRead} oninspect={inspect} />
+      {/key}
+    {:else if route === "compare"}
+      {#key compareIds.join("-")}
+        <Compare ids={compareIds} onapprove={approveRead} />
+      {/key}
     {:else if route === "uploader"}
       {#key active?.id ?? "none"}
         <LogUploader module={pilotstats} signedIn={session?.signedIn ?? false} onselect={chooseUpload} />
@@ -393,7 +484,7 @@
     {/if}
   </main>
   {#if inspectorOpen}
-    <Inspector {selection} onclose={() => (inspectorOpen = false)} />
+    <Inspector {selection} onclose={() => (inspectorOpen = false)} onsession={openSession} />
   {/if}
   <TelemetryBar
     server={active}
@@ -403,5 +494,6 @@
       route = "uploader";
     }}
     ontoggle={toggleWatch}
+    onresync={resync}
   />
 </div>

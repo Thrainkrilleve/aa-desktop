@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pilotstats-call"
+description = "Enables the pilotstats_call command without any pre-configured scope."
+commands.allow = ["pilotstats_call"]
+
+[[permission]]
+identifier = "deny-pilotstats-call"
+description = "Denies the pilotstats_call command without any pre-configured scope."
+commands.deny = ["pilotstats_call"]

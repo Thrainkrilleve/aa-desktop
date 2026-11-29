@@ -662,6 +662,7 @@ async fn enabling_a_module_asks_for_its_scope_and_then_calls_work() {
             "pilotstats",
             ModuleMethod::Get,
             "characters",
+            &[],
             &ModuleBody::None,
         )
         .await
@@ -692,6 +693,7 @@ async fn enabling_a_module_asks_for_its_scope_and_then_calls_work() {
             "pilotstats",
             ModuleMethod::Get,
             "characters",
+            &[],
             &ModuleBody::None,
         )
         .await
@@ -705,6 +707,7 @@ async fn enabling_a_module_asks_for_its_scope_and_then_calls_work() {
             "pilotstats",
             ModuleMethod::Post,
             "upload",
+            &[],
             &ModuleBody::File {
                 field: "log_file".to_string(),
                 file_name: "20260914_222751.txt".to_string(),
@@ -735,6 +738,7 @@ async fn enabling_a_module_asks_for_its_scope_and_then_calls_work() {
             "pilotstats",
             ModuleMethod::Get,
             "characters",
+            &[],
             &ModuleBody::None,
         )
         .await
@@ -796,6 +800,7 @@ async fn module_calls_refresh_once_on_401_and_map_errors() {
             "pilotstats",
             ModuleMethod::Get,
             "characters",
+            &[],
             &ModuleBody::None,
         )
         .await
@@ -806,8 +811,15 @@ async fn module_calls_refresh_once_on_401_and_map_errors() {
     let get = |path: &'static str| {
         let app = &app;
         async move {
-            app.module_request(id, "pilotstats", ModuleMethod::Get, path, &ModuleBody::None)
-                .await
+            app.module_request(
+                id,
+                "pilotstats",
+                ModuleMethod::Get,
+                path,
+                &[],
+                &ModuleBody::None,
+            )
+            .await
         }
     };
     assert!(matches!(get("denied").await, Err(ModuleError::Forbidden)));
@@ -829,13 +841,20 @@ async fn module_calls_refresh_once_on_401_and_map_errors() {
         "/me",
     ] {
         let error = app
-            .module_request(id, "pilotstats", ModuleMethod::Get, bad, &ModuleBody::None)
+            .module_request(
+                id,
+                "pilotstats",
+                ModuleMethod::Get,
+                bad,
+                &[],
+                &ModuleBody::None,
+            )
             .await
             .unwrap_err();
         assert!(matches!(error, ModuleError::Other(_)), "{bad}");
     }
     let error = app
-        .module_request(id, "core", ModuleMethod::Get, "x", &ModuleBody::None)
+        .module_request(id, "core", ModuleMethod::Get, "x", &[], &ModuleBody::None)
         .await
         .unwrap_err();
     assert!(matches!(error, ModuleError::NotEnabled));
@@ -862,6 +881,7 @@ async fn a_token_missing_the_scope_asks_for_consent_again() {
             "pilotstats",
             ModuleMethod::Get,
             "characters",
+            &[],
             &ModuleBody::None,
         )
         .await

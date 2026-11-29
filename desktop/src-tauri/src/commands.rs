@@ -1,8 +1,8 @@
 use crate::tray::PauseItem;
 use crate::updates::{self, UpdateView};
 use aa_desktop_core::{
-    App, CoreError, GamelogWatcher, LauncherLinkView, ModuleView, RuntimeConfig, ServerPreview,
-    ServerView, SessionView, WatchView,
+    site_page, App, CoreError, GamelogWatcher, LauncherLinkView, ModuleView, PilotstatsCall,
+    PilotstatsReply, RuntimeConfig, ServerPreview, ServerView, SessionView, WatchView,
 };
 use serde::Serialize;
 use std::sync::Arc;
@@ -246,6 +246,47 @@ pub fn pilotstats_open_session(
     let url = state.site_url(&path)?;
     open::that(url.as_str()).map_err(|_| CoreError::msg("could not open the system browser"))?;
     Ok(())
+}
+
+/// One Pilot Stats JSON call. The operation is a fixed enum, not a URL.
+#[tauri::command]
+pub async fn pilotstats_call(
+    state: Core<'_>,
+    call: PilotstatsCall,
+) -> Result<PilotstatsReply, CmdError> {
+    Ok(aa_desktop_core::pilotstats_call(&state, call).await)
+}
+
+/// Ask the browser to grant `desktop.pilotstats.read` along with upload.
+#[tauri::command]
+pub async fn pilotstats_enable_read(state: Core<'_>) -> Result<Vec<ModuleView>, CmdError> {
+    state
+        .enable_module(PILOTSTATS, open_browser)
+        .await
+        .map_err(CmdError::from)
+}
+
+/// Open Status, wallet connect, or fleet-boss ESI in the system browser.
+/// The path is one of three fixed site paths.
+#[tauri::command]
+pub fn pilotstats_open_page(state: Core<'_>, page: String) -> Result<(), CmdError> {
+    let path =
+        site_page(&page).ok_or_else(|| cmd_error("that page is not a Pilot Stats browser hop"))?;
+    let url = state.site_url(path)?;
+    open::that(url.as_str()).map_err(|_| CoreError::msg("could not open the system browser"))?;
+    Ok(())
+}
+
+/// One scan that re-uploads logs stored under an older parser.
+#[tauri::command]
+pub async fn pilotstats_resync(
+    state: Core<'_>,
+    watcher: Watcher<'_>,
+) -> Result<WatchView, CmdError> {
+    let profile = active(&state)?;
+    watcher.request_resync(profile);
+    let _ = watcher.scan_once(profile).await;
+    Ok(watcher.view(profile))
 }
 
 #[tauri::command]

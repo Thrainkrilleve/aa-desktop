@@ -222,6 +222,10 @@ pub struct FileRecord {
     /// or a local one: `not_gamelog`, `other_character`, `too_large`.
     pub result: String,
     pub at: DateTime<Utc>,
+    /// Parser version the server reported when this file was last uploaded.
+    /// Missing on records written before that was tracked.
+    #[serde(default)]
+    pub parse_version: Option<u32>,
 }
 
 /// One line of the recent-results list the panel shows.
@@ -244,6 +248,9 @@ pub struct ServerLogs {
     pub files: BTreeMap<String, FileRecord>,
     #[serde(default)]
     pub recent: Vec<RecentResult>,
+    /// Latest `parse_version` from `GET characters` for this server.
+    #[serde(default)]
+    pub parse_version: Option<u32>,
 }
 
 impl ServerLogs {
@@ -284,6 +291,30 @@ pub enum Decision {
     ReadHeader,
 }
 
+/// Results that mean the server already has this log, so a newer parser
+/// should see the file again.
+pub fn uploaded_result(result: &str) -> bool {
+    matches!(
+        result,
+        "created" | "updated" | "no_new_lines" | "duplicate" | "no_combat"
+    )
+}
+
+/// The server's parser moved past the version stored with this upload.
+/// A record with no version was uploaded before versions were tracked.
+pub fn parser_behind(record: &FileRecord, server: Option<u32>) -> bool {
+    let Some(server) = server else {
+        return false;
+    };
+    if !uploaded_result(&record.result) {
+        return false;
+    }
+    match record.parse_version {
+        Some(was) => was < server,
+        None => true,
+    }
+}
+
 pub fn decide(
     file: &LogFile,
     record: Option<&FileRecord>,
@@ -291,6 +322,18 @@ pub fn decide(
     include_older: bool,
     now: DateTime<Utc>,
 ) -> Decision {
+    decide_parsed(file, record, owned, include_older, now, None)
+}
+
+pub fn decide_parsed(
+    file: &LogFile,
+    record: Option<&FileRecord>,
+    owned: &HashSet<String>,
+    include_older: bool,
+    now: DateTime<Utc>,
+    server_parse: Option<u32>,
+) -> Decision {
+    let stale = record.is_some_and(|record| parser_behind(record, server_parse));
     if let Some(record) = record {
         let reconsider = record.result == "other_character"
             && record
@@ -298,15 +341,18 @@ pub fn decide(
                 .as_ref()
                 .is_some_and(|name| owned.contains(name));
         // Same size as last time: nothing new, unless the character has since
-        // become one of the user's own. A smaller file was replaced; send it.
-        if record.size == file.size && !reconsider {
+        // become one of the user's own, or the server parser is newer.
+        // A smaller file was replaced; send it.
+        if record.size == file.size && !reconsider && !stale {
             return Decision::Unchanged;
         }
-        if record.result == "not_gamelog" && file.size >= record.size {
+        if record.result == "not_gamelog" && file.size >= record.size && !stale {
             return Decision::Unchanged;
         }
     }
-    if !include_older && file.modified < now - Duration::days(RECENT_DAYS) {
+    // An already-uploaded log is sent again when the parser moves, even if
+    // the file itself is older than the first-upload window.
+    if !stale && !include_older && file.modified < now - Duration::days(RECENT_DAYS) {
         return Decision::TooOld;
     }
     if file.size > MAX_LOG_BYTES {
@@ -481,6 +527,24 @@ pub fn session_path(value: Option<&str>) -> Option<String> {
     ok.then(|| value.to_string())
 }
 
+/// Session id from a Pilot Stats session path the upload response returned.
+/// Accepts `/pilotstats/sessions/<id>/` and the older `/pilotstats/session/<id>/`.
+pub fn session_id(path: Option<&str>) -> Option<i64> {
+    let path = path?;
+    let rest = path
+        .strip_prefix("/pilotstats/sessions/")
+        .or_else(|| path.strip_prefix("/pilotstats/session/"))?;
+    let id = rest.strip_suffix('/')?;
+    if id.is_empty()
+        || id.len() > 12
+        || !id.bytes().all(|byte| byte.is_ascii_digit())
+        || id.starts_with('0')
+    {
+        return None;
+    }
+    id.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,6 +569,7 @@ mod tests {
             character: character.map(str::to_string),
             result: result.to_string(),
             at: Utc::now(),
+            parse_version: None,
         }
     }
 
@@ -642,6 +707,35 @@ mod tests {
     }
 
     #[test]
+    fn an_older_parser_version_sends_the_log_again() {
+        let mut sent = record(500, "created", Some("Example Pilot"));
+        sent.parse_version = Some(1);
+        let now = Utc::now();
+        assert_eq!(
+            decide_parsed(&file(500, 0), Some(&sent), &owned(), false, now, Some(1)),
+            Decision::Unchanged
+        );
+        assert_eq!(
+            decide_parsed(&file(500, 0), Some(&sent), &owned(), false, now, Some(2)),
+            Decision::ReadHeader
+        );
+        // Recorded before versions existed: still worth sending once.
+        sent.parse_version = None;
+        assert!(parser_behind(&sent, Some(2)));
+        assert_eq!(
+            decide_parsed(&file(500, 30), Some(&sent), &owned(), false, now, Some(2)),
+            Decision::ReadHeader
+        );
+        let mut skipped = record(500, "other_character", Some("Someone Else"));
+        skipped.parse_version = Some(1);
+        assert!(!parser_behind(&skipped, Some(2)));
+        assert_eq!(
+            decide_parsed(&file(500, 0), Some(&skipped), &owned(), false, now, Some(2)),
+            Decision::Unchanged
+        );
+    }
+
+    #[test]
     fn only_owned_characters_are_uploaded() {
         let header = parse_header(LOG.as_bytes());
         assert_eq!(
@@ -748,6 +842,10 @@ mod tests {
             assert_eq!(session_path(Some(bad)), None, "{bad}");
         }
         assert_eq!(session_path(None), None);
+        assert_eq!(session_id(Some("/pilotstats/sessions/12/")), Some(12));
+        assert_eq!(session_id(Some("/pilotstats/session/12/")), Some(12));
+        assert_eq!(session_id(Some("/pilotstats/sessions/0/")), None);
+        assert_eq!(session_id(Some("/pilotstats/fleets/12/")), None);
     }
 
     #[test]

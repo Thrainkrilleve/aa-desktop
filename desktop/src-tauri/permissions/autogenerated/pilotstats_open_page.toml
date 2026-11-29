@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pilotstats-open-page"
+description = "Enables the pilotstats_open_page command without any pre-configured scope."
+commands.allow = ["pilotstats_open_page"]
+
+[[permission]]
+identifier = "deny-pilotstats-open-page"
+description = "Denies the pilotstats_open_page command without any pre-configured scope."
+commands.deny = ["pilotstats_open_page"]

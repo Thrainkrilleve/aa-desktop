@@ -82,18 +82,6 @@
     }
   }
 
-  async function openSession(result: RecentResult) {
-    if (!result.sessionPath) {
-      return;
-    }
-    error = "";
-    try {
-      await api.pilotstatsOpenSession(result.sessionPath);
-    } catch (caught) {
-      fail(caught);
-    }
-  }
-
   function when(value: string | null): string {
     return value ? new Date(value).toLocaleTimeString() : "";
   }
@@ -185,7 +173,7 @@
             <button class="linkish" onclick={() => onselect?.(result)}>{result.character ?? result.file}</button>
             <span class="muted">{RESULT_TEXT[result.result] ?? result.result}{result.newLines ? ` · ${result.newLines} lines` : ""} · {when(result.at)}</span>
             {#if result.sessionPath}
-              <button onclick={() => openSession(result)}>Open</button>
+              <button onclick={() => onselect?.(result)}>Open</button>
             {/if}
           </li>
         {/each}

@@ -420,6 +420,7 @@ impl App {
         module_id: &str,
         method: ModuleMethod,
         path: &str,
+        query: &[(&str, &str)],
         body: &ModuleBody,
     ) -> Result<ModuleResponse, ModuleError> {
         let profile = self.profile(profile_id)?;
@@ -431,7 +432,7 @@ impl App {
             return Err(ModuleError::NotEnabled);
         }
         let base = self.allowed_base(&profile)?;
-        let url = modules::module_url(&base, module_id, path)?;
+        let url = modules::module_url_query(&base, module_id, path, query)?;
         if !self.resume(&profile).await.signed_in {
             return Err(ModuleError::SignedOut);
         }

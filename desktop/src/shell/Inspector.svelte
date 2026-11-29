@@ -1,13 +1,23 @@
 <script lang="ts">
   import type { LinkedCharacter, RecentResult, ServerView } from "../lib/api";
+  import { sessionIdOf } from "../lib/pilotstats";
 
   export type Selection =
     | { kind: "character"; character: LinkedCharacter }
     | { kind: "upload"; result: RecentResult }
     | { kind: "server"; server: ServerView }
+    | { kind: "summary"; title: string; lines: string[]; sessionId: number | null }
     | null;
 
-  let { selection, onclose }: { selection: Selection; onclose: () => void } = $props();
+  let {
+    selection,
+    onclose,
+    onsession,
+  }: {
+    selection: Selection;
+    onclose: () => void;
+    onsession: (id: number) => void;
+  } = $props();
 
   function when(value: string): string {
     const date = new Date(value);
@@ -45,6 +55,21 @@
     {/if}
     <p class="muted">{when(selection.result.at)}</p>
     <p class="muted">{selection.result.file}</p>
+    {#if sessionIdOf(selection.result)}
+      <div class="row">
+        <button onclick={() => onsession(sessionIdOf(selection.result) as number)}>Open session</button>
+      </div>
+    {/if}
+  {:else if selection.kind === "summary"}
+    <p class="inspector-title">{selection.title}</p>
+    {#each selection.lines as line (line)}
+      <p>{line}</p>
+    {/each}
+    {#if selection.sessionId}
+      <div class="row">
+        <button onclick={() => onsession(selection.sessionId as number)}>Open session</button>
+      </div>
+    {/if}
   {:else}
     <p class="inspector-title">{selection.server.displayName}</p>
     <p>{selection.server.hostUnicode}</p>

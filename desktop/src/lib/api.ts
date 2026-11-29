@@ -87,6 +87,8 @@ export type WatchStatus = {
   lastScan: string | null;
   retryAt: string | null;
   sent: number;
+  parseVersion: number | null;
+  parserBehind: number;
 };
 
 export type RecentResult = {
@@ -106,6 +108,29 @@ export type WatchView = {
   paused: boolean;
   status: WatchStatus;
   recent: RecentResult[];
+};
+
+export type PilotstatsCall =
+  | { op: "leaderboard"; range?: string; activity?: string; group?: string; sort?: string }
+  | { op: "dashboard" }
+  | { op: "myStats" }
+  | { op: "session"; id: number }
+  | { op: "compare"; ids: number[] }
+  | { op: "events" }
+  | { op: "fleets" }
+  | { op: "fleet"; id: number }
+  | { op: "settings" }
+  | { op: "uploads" }
+  | { op: "privacy"; hideFromLiveFeed: boolean }
+  | { op: "walletOptOut"; walletOptOut: boolean }
+  | { op: "deleteUpload"; id: number };
+
+export type PilotstatsReply = {
+  ok: boolean;
+  status: number;
+  body: unknown;
+  error: string | null;
+  message: string | null;
 };
 
 export type UpdateView = {
@@ -166,6 +191,11 @@ export const api = {
     call<WatchView>("pilotstats_set_include_older", { include }),
   pilotstatsSetPaused: (paused: boolean) => call<WatchView>("pilotstats_set_paused", { paused }),
   pilotstatsOpenSession: (path: string) => call<void>("pilotstats_open_session", { path }),
+  pilotstatsCall: (request: PilotstatsCall) => call<PilotstatsReply>("pilotstats_call", { call: request }),
+  pilotstatsEnableRead: () => call<ModuleView[]>("pilotstats_enable_read"),
+  pilotstatsOpenPage: (page: "status" | "wallet" | "fleet") =>
+    call<void>("pilotstats_open_page", { page }),
+  pilotstatsResync: () => call<WatchView>("pilotstats_resync"),
   autostartEnabled: () => call<boolean>("autostart_enabled"),
   setAutostart: (enabled: boolean) => call<boolean>("set_autostart", { enabled }),
   updateStatus: () => call<UpdateView>("update_status"),
