@@ -15,6 +15,7 @@
     "allow-sign-out",
     "allow-launcher",
     "allow-open-link",
+    "allow-open-admin",
     "allow-diagnostics",
     "allow-modules",
     "allow-pilotstats-view",

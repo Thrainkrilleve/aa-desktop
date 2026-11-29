@@ -175,6 +175,9 @@ fn mixed_script(host: &str) -> bool {
     })
 }
 
+/// Alliance Auth's admin site. The shell opens only this path, in the system browser.
+pub const ADMIN_PATH: &str = "/admin/";
+
 pub fn same_origin(left: &Url, right: &Url) -> bool {
     left.scheme() == right.scheme() && left.host() == right.host() && left.port() == right.port()
 }
@@ -277,5 +280,7 @@ mod tests {
         assert!(resolve_app_path(&base, "//evil.example/phish").is_err());
         assert!(resolve_app_path(&base, "https://auth.example.com/timers/").is_err());
         assert!(resolve_app_path(&base, "/\\evil").is_err());
+        let admin = resolve_app_path(&base, super::ADMIN_PATH).unwrap();
+        assert_eq!(admin.as_str(), "https://auth.example.com/admin/");
     }
 }

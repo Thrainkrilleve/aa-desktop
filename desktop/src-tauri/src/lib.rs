@@ -78,6 +78,7 @@ pub fn run() {
             commands::sign_out,
             commands::launcher,
             commands::open_link,
+            commands::open_admin,
             commands::diagnostics,
             commands::modules,
             commands::pilotstats_view,

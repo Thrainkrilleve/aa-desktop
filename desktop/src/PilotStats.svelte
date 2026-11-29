@@ -2,10 +2,12 @@
   import { onDestroy, onMount } from "svelte";
   import { api, type ModuleView, type RecentResult, type WatchView } from "./lib/api";
 
-  let { module }: { module: ModuleView } = $props();
+  let {
+    module,
+    onselect,
+  }: { module: ModuleView; onselect?: (result: RecentResult) => void } = $props();
 
   let view = $state<WatchView | null>(null);
-  let autostart = $state(false);
   let error = $state("");
   let busy = $state("");
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -50,11 +52,6 @@
 
   onMount(async () => {
     await refresh();
-    try {
-      autostart = await api.autostartEnabled();
-    } catch {
-      autostart = false;
-    }
     // The watcher runs in the core; this only re-reads its status.
     timer = setInterval(refresh, 10_000);
   });
@@ -82,16 +79,6 @@
       }
       // The watcher scans right after a change; show its new status.
       setTimeout(refresh, 1500);
-    }
-  }
-
-  async function toggleAutostart(enabled: boolean) {
-    error = "";
-    try {
-      autostart = await api.setAutostart(enabled);
-    } catch (caught) {
-      fail(caught);
-      autostart = await api.autostartEnabled();
     }
   }
 
@@ -195,7 +182,7 @@
       <ul class="results">
         {#each view.recent as result (result.file + result.at)}
           <li>
-            <span>{result.character ?? result.file}</span>
+            <button class="linkish" onclick={() => onselect?.(result)}>{result.character ?? result.file}</button>
             <span class="muted">{RESULT_TEXT[result.result] ?? result.result}{result.newLines ? ` · ${result.newLines} lines` : ""} · {when(result.at)}</span>
             {#if result.sessionPath}
               <button onclick={() => openSession(result)}>Open</button>
@@ -206,9 +193,4 @@
     {/if}
   {/if}
 
-  <label class="check">
-    <input type="checkbox" checked={autostart} onchange={(event) => toggleAutostart(event.currentTarget.checked)} />
-    <span>Start AA Desktop when I sign in to my computer (opens in the tray)</span>
-  </label>
-  <p class="muted">Closing the window keeps AA Desktop running in the tray, so uploads continue. Use Quit in the tray menu to stop it.</p>
 </section>
