@@ -26,9 +26,10 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             tray::show_main(app);
         }))
-        // Updates are checked and installed from Rust (updates.rs); none of the
-        // plugin's own commands are granted to the window.
+        // Updates are checked and installed from Rust (updates.rs). The updater
+        // and process plugins' own commands are not granted to the window.
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![BACKGROUND_ARG]),

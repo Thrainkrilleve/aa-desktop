@@ -114,10 +114,15 @@
 
   async function installUpdate() {
     error = "";
+    const timer = setInterval(() => {
+      void refreshUpdate();
+    }, 400);
     try {
       await api.updateInstall();
     } catch (caught) {
       fail(caught);
+    } finally {
+      clearInterval(timer);
       await refreshUpdate();
     }
   }
@@ -346,6 +351,14 @@
     route = "fleet";
   }
 
+  function downloadLabel(current: UpdateView): string {
+    if (current.downloadTotal && current.downloadTotal > 0) {
+      const percent = Math.min(100, Math.round((100 * current.downloaded) / current.downloadTotal));
+      return `Downloading ${percent}%`;
+    }
+    return "Downloading…";
+  }
+
   function openCompare(ids: number[]) {
     compareIds = ids;
     route = "compare";
@@ -391,6 +404,7 @@
     {route}
     {links}
     {watching}
+    updateReady={Boolean(update?.available)}
     onnavigate={(next) => {
       route = next;
     }}
@@ -408,6 +422,22 @@
     </div>
     {#if error}
       <div class="banner error">{error}</div>
+    {/if}
+    {#if update?.available}
+      <div class="banner">
+        <p>AA Desktop {update.available} is ready.</p>
+        {#if update.notes}
+          <pre class="notes">{update.notes}</pre>
+        {/if}
+        <div class="row">
+          <button class="primary" onclick={installUpdate} disabled={update.installing}>
+            {update.installing ? downloadLabel(update) : "Update & Restart"}
+          </button>
+        </div>
+        {#if update.error}
+          <p class="muted">{update.error}</p>
+        {/if}
+      </div>
     {/if}
     {#if route === "dashboard"}
       <Dashboard

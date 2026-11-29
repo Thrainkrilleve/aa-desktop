@@ -315,7 +315,7 @@ pub fn update_status(app: AppHandle) -> UpdateView {
 
 #[tauri::command]
 pub async fn update_check(app: AppHandle) -> UpdateView {
-    updates::check(&app).await
+    updates::check(&app, true).await
 }
 
 /// Installs the update the last check found, after the user clicked Install.

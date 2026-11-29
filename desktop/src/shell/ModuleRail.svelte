@@ -8,6 +8,7 @@
     route,
     links,
     watching,
+    updateReady = false,
     onnavigate,
     onadmin,
     onstatus,
@@ -17,6 +18,7 @@
     route: Route;
     links: LauncherLink[];
     watching: boolean;
+    updateReady?: boolean;
     onnavigate: (route: Route) => void;
     onadmin: () => void;
     onstatus: () => void;
@@ -94,6 +96,9 @@
   <p class="section-label">App</p>
   <button class={itemClass("settings")} aria-current={current("settings")} onclick={() => onnavigate("settings")}>
     {routeTitle("settings")}
+    {#if updateReady}
+      <span class="badge">Update</span>
+    {/if}
   </button>
 
   <p class="section-label">Not native yet</p>

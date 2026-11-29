@@ -1,0 +1,48 @@
+# Releasing AA Desktop
+
+The desktop app version is `0.2.0`. The same number is in `desktop/src-tauri/tauri.conf.json`, `desktop/src-tauri/Cargo.toml`, and `desktop/package.json`. A release tag is `v` plus that version (`v0.2.0`).
+
+`.github/workflows/release.yml` runs on `v*` tags. It builds the Windows NSIS installer, the Linux AppImage and `.deb`, and the macOS app and `.dmg`, signs the updater files, writes `latest.json`, and publishes a GitHub Release on this repository. Installed copies look for:
+
+`https://github.com/Thrainkrilleve/aa-desktop/releases/latest/download/latest.json`
+
+The bridge package is a different release. `.github/workflows/publish.yml` publishes it on `bridge-v*` tags. See [pypi.md](pypi.md).
+
+## One-time signing key
+
+Generate the minisign key on your own computer. Do not commit it, and do not paste the private key into the repository:
+
+```bash
+cd desktop
+npm run tauri signer generate -w ~/.tauri/aa-desktop-updates.key
+```
+
+The `.key.pub` file is the public key. Put it in one of these places:
+
+- `plugins.updater.pubkey` in `desktop/src-tauri/tauri.conf.json` (the whole `.pub` file, or the line that starts with `RW`), or
+- the `AA_DESKTOP_UPDATER_PUBKEY` variable on the `release` environment. The workflow copies that into the release build.
+
+An empty pubkey is valid for local compiles and for CI. Those builds do not check for updates. A `v*` release refuses to run until the public key and the private key are both set.
+
+On the `release` environment (Settings → Environments):
+
+- Required reviewer: you. The run waits for approval before it signs or publishes.
+- Deployment tags: `v*`.
+- Secret `TAURI_SIGNING_PRIVATE_KEY`: the contents of `aa-desktop-updates.key`.
+- Secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the key's password, if it has one. Leave it unset when the key has no password.
+- Variable `AA_DESKTOP_UPDATER_PUBKEY`: the public key, when it is not already in `tauri.conf.json`.
+- Variable `AA_DESKTOP_UPDATER_PUBKEY_NEXT`: optional second public key, for rotation. The app tries the current key, then this one. Both checks are minisign. There is no unsigned fallback.
+
+## Tag a release
+
+1. Set `0.2.0` (or the next version) in the three files above, and refresh `desktop/Cargo.lock` and `desktop/package-lock.json` so they match. Merge that to `main`.
+2. Tag and push:
+
+```bash
+git tag -a v0.2.0 -m "Release notes for this version."
+git push origin v0.2.0
+```
+
+3. Approve the `release` environment run.
+
+The workflow checks that the tag matches the version, builds the installers, and fails if an updater file has no `.sig`. `latest.json` and the installers are attached to the GitHub Release for that tag. The app downloads an update only after someone clicks **Update & Restart**, and only when the signature matches the compiled public key.

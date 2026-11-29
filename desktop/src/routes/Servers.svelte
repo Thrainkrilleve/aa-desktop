@@ -64,6 +64,14 @@
   let autostart = $state(false);
   let autostartError = $state("");
 
+  function installLabel(current: UpdateView): string {
+    if (current.downloadTotal && current.downloadTotal > 0) {
+      const percent = Math.min(100, Math.round((100 * current.downloaded) / current.downloadTotal));
+      return `Downloading ${percent}%`;
+    }
+    return "Downloading…";
+  }
+
   onMount(() => {
     api
       .autostartEnabled()
@@ -194,22 +202,24 @@
   <p class="muted">Closing the window keeps AA Desktop running in the tray, so uploads continue. Use Quit in the tray menu to stop it.</p>
   {#if update}
     <p class="muted">AA Desktop {update.currentVersion}</p>
-    {#if update.enabled}
+    <div class="row">
       <button onclick={oncheckupdate} disabled={update.installing}>Check for updates</button>
-    {:else}
-      <p class="muted">This build does not update itself.</p>
+    </div>
+    {#if update.status}
+      <p class="muted">{update.status}</p>
     {/if}
     {#if update.available}
-      <p>AA Desktop {update.available} is available.</p>
+      <p>AA Desktop {update.available} is ready.</p>
       {#if update.notes}
         <pre class="notes">{update.notes}</pre>
       {/if}
-      <p class="muted">The download is checked against this app's signing key before it installs. The app restarts afterwards.</p>
+      <p class="muted">The download is checked against this app's signing key before it installs. The app restarts only after you click Update & Restart.</p>
       <button class="primary" onclick={oninstallupdate} disabled={update.installing}>
-        {update.installing ? "Installing…" : "Install and restart"}
+        {update.installing ? installLabel(update) : "Update & Restart"}
       </button>
-    {:else if update.error}
-      <div class="banner">{update.error}</div>
+    {/if}
+    {#if update.error}
+      <p class="muted">{update.error}</p>
     {/if}
   {/if}
   <div class="row">

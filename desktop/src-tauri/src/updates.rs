@@ -1,23 +1,26 @@
-//! App updates, checked and installed from Rust only.
+//! Signed app updates.
 //!
-//! The update manifest URL and the minisign public keys are compiled in by
-//! the release workflow (`AA_DESKTOP_UPDATE_URL`, `AA_DESKTOP_UPDATER_PUBKEY`,
-//! and optionally `AA_DESKTOP_UPDATER_PUBKEY_NEXT` for key rotation). A build
-//! without them, such as a local or CI build, has no updater.
+//! The manifest URL and the minisign public key live in `tauri.conf.json`.
+//! The public key starts empty so a local build compiles before a key exists.
+//! Until a real key is pasted in, this module does not contact the update
+//! server. A release build refuses to publish while that key is still empty.
 //!
-//! The app checks shortly after start and every six hours. It never installs
-//! by itself: the shell shows the new version and its notes, and the user
-//! clicks Install. The signature is checked against the current key, then
-//! the next key. Downgrades are refused (the plugin's default).
+//! The signature check is the plugin's own minisign check. Nothing here
+//! disables it, accepts an unsigned file, or allows an `http` endpoint.
+//! The app never installs or restarts on its own: the shell shows the new
+//! version, and the user clicks Update & Restart.
 
 use serde::Serialize;
+use serde_json::Value;
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::UpdaterExt;
 use url::Url;
 
-const FIRST_CHECK: Duration = Duration::from_secs(30);
+const ENDPOINT: &str =
+    "https://github.com/Thrainkrilleve/aa-desktop/releases/latest/download/latest.json";
+const FIRST_CHECK: Duration = Duration::from_secs(3);
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const NOTES_MAX: usize = 2000;
 
@@ -25,44 +28,23 @@ const NOTES_MAX: usize = 2000;
 #[serde(rename_all = "camelCase")]
 pub struct UpdateView {
     pub current_version: String,
-    /// This build can update itself (it has a manifest URL and a key).
+    /// This build has a minisign public key, so it can update itself.
     pub enabled: bool,
     pub available: Option<String>,
     pub notes: Option<String>,
+    /// Quiet result of the last check. Not an error dialog.
+    pub status: Option<String>,
     /// Seconds since the Unix epoch.
     pub checked_at: Option<u64>,
     pub error: Option<String>,
     pub installing: bool,
+    pub downloaded: u64,
+    pub download_total: Option<u64>,
 }
 
 #[derive(Default)]
 pub struct Updates {
     view: Mutex<UpdateView>,
-    pending: Mutex<Option<Update>>,
-}
-
-struct BuildConfig {
-    endpoint: Url,
-    keys: Vec<&'static str>,
-}
-
-fn build_config() -> Option<BuildConfig> {
-    let endpoint = Url::parse(option_env!("AA_DESKTOP_UPDATE_URL")?).ok()?;
-    if endpoint.scheme() != "https" {
-        return None;
-    }
-    let keys: Vec<&'static str> = [
-        option_env!("AA_DESKTOP_UPDATER_PUBKEY"),
-        option_env!("AA_DESKTOP_UPDATER_PUBKEY_NEXT"),
-    ]
-    .into_iter()
-    .flatten()
-    .filter(|key| !key.trim().is_empty())
-    .collect();
-    if keys.is_empty() {
-        return None;
-    }
-    Some(BuildConfig { endpoint, keys })
 }
 
 pub fn init<R: Runtime>(app: &AppHandle<R>) {
@@ -70,113 +52,210 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
     {
         let mut view = updates.view.lock().expect("updates");
         view.current_version = app.package_info().version.to_string();
-        view.enabled = build_config().is_some();
+        view.enabled = signing_key().is_some();
     }
     app.manage(updates);
-    if build_config().is_none() {
+    if signing_key().is_none() {
         return;
     }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(FIRST_CHECK).await;
         loop {
-            check(&handle).await;
+            let _ = check(&handle, false).await;
             tokio::time::sleep(CHECK_EVERY).await;
         }
     });
 }
 
 pub fn view<R: Runtime>(app: &AppHandle<R>) -> UpdateView {
-    app.state::<Updates>().view.lock().expect("updates").clone()
-}
-
-fn updater<R: Runtime>(
-    app: &AppHandle<R>,
-    config: &BuildConfig,
-    key: &str,
-) -> Result<tauri_plugin_updater::Updater, tauri_plugin_updater::Error> {
-    app.updater_builder()
-        .pubkey(key)
-        .endpoints(vec![config.endpoint.clone()])?
-        .timeout(Duration::from_secs(30))
-        .build()
-}
-
-/// Look for a newer version. Nothing is downloaded here.
-pub async fn check<R: Runtime>(app: &AppHandle<R>) -> UpdateView {
     let state = app.state::<Updates>();
-    let Some(config) = build_config() else {
+    let mut view = state.view.lock().expect("updates");
+    view.current_version = app.package_info().version.to_string();
+    view.enabled = signing_key().is_some();
+    view.clone()
+}
+
+/// `manual` is the Settings button. A background check that cannot reach the
+/// server, or finds no release, stays quiet.
+pub async fn check<R: Runtime>(app: &AppHandle<R>, manual: bool) -> UpdateView {
+    let state = app.state::<Updates>();
+    let Some(pubkey) = signing_key() else {
+        if manual {
+            set_status(app, "This build has no update signing key yet.");
+        }
         return view(app);
     };
-    let result = match updater(app, &config, config.keys[0]) {
+    let result = match updater(app, &pubkey) {
         Ok(updater) => updater.check().await,
-        Err(error) => Err(error),
+        Err(_) => {
+            if manual {
+                set_status(app, "Could not check for updates.");
+            }
+            return view(app);
+        }
     };
     {
         let mut view = state.view.lock().expect("updates");
-        view.checked_at = Some(chrono_now());
-        match &result {
+        view.checked_at = Some(unix_now());
+        view.error = None;
+        view.installing = false;
+        view.downloaded = 0;
+        view.download_total = None;
+        match result {
             Ok(Some(update)) => {
-                view.available = Some(update.version.clone());
+                view.available = Some(update.version);
                 view.notes = update.body.as_deref().map(plain_notes);
-                view.error = None;
+                view.status = None;
             }
             Ok(None) => {
                 view.available = None;
                 view.notes = None;
-                view.error = None;
+                view.status = manual.then(|| "You're up to date.".to_string());
             }
-            Err(_) => view.error = Some("could not check for updates".to_string()),
+            Err(_) => {
+                if manual {
+                    view.status = Some("Could not check for updates.".to_string());
+                }
+            }
         }
     }
-    *state.pending.lock().expect("updates") = result.ok().flatten();
     view(app)
 }
 
-/// Download, verify, and install the update the last check found, then
-/// restart. The signature is tried against the current key, then the next.
+/// Download, verify, install, then restart. The user asked for this.
 pub async fn install<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    let state = app.state::<Updates>();
-    let config = build_config().ok_or("this build does not update itself")?;
-    let Some(found) = state.pending.lock().expect("updates").clone() else {
-        return Err("there is no update to install".to_string());
-    };
-    state.view.lock().expect("updates").installing = true;
-    let mut last_error = String::from("the update could not be installed");
-    for key in &config.keys {
-        // Re-check with this key so the plugin verifies against it.
-        let update = match updater(app, &config, key) {
-            Ok(updater) => match updater.check().await {
-                Ok(Some(update)) if update.version == found.version => update,
-                Ok(_) => {
-                    last_error = "the update is no longer offered".to_string();
-                    break;
-                }
-                Err(_) => continue,
-            },
+    let pubkey = signing_key().ok_or("this build has no update signing key yet")?;
+    let mut keys = vec![pubkey];
+    if let Some(next) = next_key() {
+        if !keys.contains(&next) {
+            keys.push(next);
+        }
+    }
+    let mut last = "there is no update to install".to_string();
+    for key in &keys {
+        let updater = match updater(app, key) {
+            Ok(updater) => updater,
             Err(_) => continue,
         };
-        match update.download_and_install(|_, _| {}, || {}).await {
-            Ok(()) => {
-                app.restart();
-            }
-            Err(tauri_plugin_updater::Error::Minisign(_)) => {
-                last_error = "the update's signature did not match this app's keys".to_string();
-                continue;
+        let update = match updater.check().await {
+            Ok(Some(update)) => update,
+            Ok(None) => {
+                last = "there is no update to install".to_string();
+                break;
             }
             Err(_) => {
-                last_error = "the update could not be downloaded or installed".to_string();
+                last = "could not check for updates".to_string();
+                continue;
+            }
+        };
+        {
+            let state = app.state::<Updates>();
+            let mut view = state.view.lock().expect("updates");
+            view.installing = true;
+            view.error = None;
+            view.downloaded = 0;
+            view.download_total = None;
+            view.available = Some(update.version.clone());
+        }
+        let handle = app.clone();
+        match update
+            .download_and_install(
+                move |chunk, total| {
+                    let state = handle.state::<Updates>();
+                    let mut view = state.view.lock().expect("updates");
+                    view.downloaded = view.downloaded.saturating_add(chunk as u64);
+                    view.download_total = total;
+                },
+                || {},
+            )
+            .await
+        {
+            Ok(()) => {
+                // Windows relaunches from the installer. macOS and Linux use the
+                // same restart the process plugin's command calls. That command
+                // is not granted to the window.
+                #[cfg(not(windows))]
+                app.request_restart();
+                return Ok(());
+            }
+            Err(tauri_plugin_updater::Error::Minisign(_)) => {
+                last = "the update's signature did not match this app's key".to_string();
+            }
+            Err(_) => {
+                last = "the update could not be downloaded or installed".to_string();
                 break;
             }
         }
     }
-    let mut view = state.view.lock().expect("updates");
-    view.installing = false;
-    view.error = Some(last_error.clone());
-    Err(last_error)
+    fail(app, &last)
 }
 
-/// Release notes are shown as plain text, shortened.
+fn fail<R: Runtime>(app: &AppHandle<R>, message: &str) -> Result<(), String> {
+    let state = app.state::<Updates>();
+    let mut view = state.view.lock().expect("updates");
+    view.installing = false;
+    view.error = Some(message.to_string());
+    Err(message.to_string())
+}
+
+fn set_status<R: Runtime>(app: &AppHandle<R>, status: &str) {
+    let state = app.state::<Updates>();
+    let mut view = state.view.lock().expect("updates");
+    view.status = Some(status.to_string());
+    view.checked_at = Some(unix_now());
+    view.error = None;
+}
+
+/// The updater from the compiled config: one https endpoint, one public key.
+/// Signature verification stays on. `http` endpoints are refused.
+fn updater<R: Runtime>(
+    app: &AppHandle<R>,
+    pubkey: &str,
+) -> Result<tauri_plugin_updater::Updater, tauri_plugin_updater::Error> {
+    let endpoint = Url::parse(ENDPOINT).expect("the update endpoint is a fixed https URL");
+    if endpoint.scheme() != "https" {
+        return Err(tauri_plugin_updater::Error::InsecureTransportProtocol);
+    }
+    app.updater_builder()
+        .pubkey(pubkey)
+        .endpoints(vec![endpoint])?
+        .timeout(Duration::from_secs(30))
+        .build()
+}
+
+/// Minisign public key. A release build gets it from
+/// `AA_DESKTOP_UPDATER_PUBKEY` (set by `release.yml`). A local build uses
+/// `plugins.updater.pubkey` in `tauri.conf.json` once that line is filled in.
+/// Empty means updates stay off. The private key is never read here.
+fn signing_key() -> Option<String> {
+    let from_env = option_env!("AA_DESKTOP_UPDATER_PUBKEY").and_then(minisign_key);
+    from_env.or_else(pubkey_from_config)
+}
+
+fn next_key() -> Option<String> {
+    option_env!("AA_DESKTOP_UPDATER_PUBKEY_NEXT").and_then(minisign_key)
+}
+
+fn pubkey_from_config() -> Option<String> {
+    let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).ok()?;
+    config
+        .pointer("/plugins/updater/pubkey")
+        .and_then(Value::as_str)
+        .and_then(minisign_key)
+}
+
+fn minisign_key(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.contains("REPLACE") {
+        return None;
+    }
+    raw.lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("RW") && line.len() >= 40)
+        .map(str::to_string)
+}
+
 fn plain_notes(notes: &str) -> String {
     let cleaned: String = notes
         .chars()
@@ -191,7 +270,7 @@ fn plain_notes(notes: &str) -> String {
     }
 }
 
-fn chrono_now() -> u64 {
+fn unix_now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())

@@ -25,6 +25,7 @@ fn shell_csp_and_capabilities_stay_minimal() {
         "autostart:",
         "single-instance:",
         "updater:",
+        "process:",
         "$home",
         "**",
         "core:default",
@@ -32,6 +33,13 @@ fn shell_csp_and_capabilities_stay_minimal() {
         assert!(!caps.contains(forbidden), "{forbidden} is granted");
     }
     assert!(caps.contains("allow-sign-in"));
+    assert!(config.contains(
+        "https://github.com/Thrainkrilleve/aa-desktop/releases/latest/download/latest.json"
+    ));
+    assert!(lowered.contains("\"createupdaterartifacts\": true"));
+    assert!(!lowered.contains("dangerousinsecuretransportprotocol"));
+    assert!(!lowered.contains("dangerousacceptinvalidcerts"));
+    assert!(!lowered.contains("dangerousacceptinvalidhostnames"));
     assert!(caps.contains("\"windows\": [\"main\"]") || caps.contains("\"windows\":[\"main\"]"));
 
     let cargo = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();

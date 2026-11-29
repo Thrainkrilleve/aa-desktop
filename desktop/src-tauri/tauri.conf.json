@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "AA Desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.example.aadesktop",
   "build": {
     "frontendDist": "../dist",
@@ -53,7 +53,7 @@
     "publisher": "Thrainkrilleve",
     "shortDescription": "Alliance Auth on the desktop",
     "category": "Utility",
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
     "windows": {
       "nsis": {
         "installMode": "currentUser"
@@ -72,7 +72,9 @@
   "plugins": {
     "updater": {
       "pubkey": "",
-      "endpoints": []
+      "endpoints": [
+        "https://github.com/Thrainkrilleve/aa-desktop/releases/latest/download/latest.json"
+      ]
     }
   }
 }
