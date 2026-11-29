@@ -23,13 +23,16 @@ mod redact;
 mod url_policy;
 mod watcher;
 
-pub use app::{App, LauncherLinkView, RuntimeConfig, ServerPreview, ServerView, SessionView};
+pub use app::{
+    App, LauncherLinkView, LinkedCharacter, RuntimeConfig, ServerPreview, ServerView, SessionView,
+};
 pub use gamelog::RecentResult;
 pub use keychain::{KeychainError, OsKeychain, RefreshTokenStore};
 pub use modules::{
     ModuleBody, ModuleError, ModuleMethod, ModuleResponse, ModuleScopeView, ModuleView,
 };
 pub use packages::PackageInstall;
+pub use url_policy::ADMIN_PATH;
 pub use watcher::{GamelogWatcher, WatchState, WatchStatus, WatchView, SCAN_INTERVAL};
 
 #[cfg(test)]

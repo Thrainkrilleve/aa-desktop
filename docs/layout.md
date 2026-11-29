@@ -6,7 +6,7 @@ This repository holds AA Desktop: a Tauri shell, browser OIDC login, the `aa-des
 
 | Path | Role |
 | --- | --- |
-| `desktop/src/` | Svelte 5 shell. It calls Tauri commands and does not hold tokens or talk to Alliance Auth. |
+| `desktop/src/` | Svelte 5 Command Deck shell. A server icon rail, a module rail, a route workspace, a collapsible inspector, and a bottom status bar. It calls Tauri commands and does not hold tokens or talk to Alliance Auth. Admin opens in the system browser. |
 | `desktop/src-tauri/` | Window, CSP, and the capability file. Commands forward into the core. |
 | `desktop/src-tauri/capabilities/main.json` | The only capability. It names shell commands. There is no `fs`, `shell`, `http`, or `opener` permission. |
 | `desktop/src-tauri/tauri.conf.json` | Production CSP and the dev CSP. Neither uses `unsafe-inline` or `unsafe-eval`. |

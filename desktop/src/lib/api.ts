@@ -23,6 +23,18 @@ export type ServerPreview = {
   warnings: string[];
 };
 
+export type LinkedCharacter = {
+  characterId: number;
+  characterName: string;
+  corporationId: number | null;
+  corporationName: string | null;
+  corporationTicker: string | null;
+  allianceId: number | null;
+  allianceName: string | null;
+  allianceTicker: string | null;
+  isMain: boolean;
+};
+
 export type SessionView = {
   signedIn: boolean;
   persistence: string;
@@ -31,6 +43,7 @@ export type SessionView = {
   stateName: string | null;
   warning: string | null;
   scopes: string[];
+  characters: LinkedCharacter[];
 };
 
 export type LauncherLink = {
@@ -142,6 +155,7 @@ export const api = {
   signOut: () => call<SessionView>("sign_out"),
   launcher: () => call<LauncherLink[]>("launcher"),
   openLink: (id: string) => call<void>("open_link", { id }),
+  openAdmin: () => call<void>("open_admin"),
   diagnostics: () => call<string>("diagnostics"),
   modules: () => call<ModuleView[]>("modules"),
   pilotstatsView: () => call<WatchView>("pilotstats_view"),

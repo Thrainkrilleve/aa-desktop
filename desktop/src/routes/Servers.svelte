@@ -1,0 +1,221 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import {
+    api,
+    type RuntimeConfig,
+    type ServerPreview,
+    type ServerView,
+    type SessionView,
+    type UpdateView,
+  } from "../lib/api";
+
+  let {
+    servers,
+    active,
+    session,
+    config,
+    update,
+    busy,
+    showAdd,
+    name = $bindable(),
+    url = $bindable(),
+    preview,
+    confirmRemove,
+    diagnostics,
+    onlookup,
+    onadd,
+    onsignin,
+    onsignout,
+    onremove,
+    onconfirmremove,
+    oncancelremove,
+    ontoggledev,
+    oncheckupdate,
+    oninstallupdate,
+    ondiagnostics,
+    onshowadd,
+  }: {
+    servers: ServerView[];
+    active: ServerView | null;
+    session: SessionView | null;
+    config: RuntimeConfig | null;
+    update: UpdateView | null;
+    busy: string;
+    showAdd: boolean;
+    name: string;
+    url: string;
+    preview: ServerPreview | null;
+    confirmRemove: boolean;
+    diagnostics: string;
+    onlookup: () => void;
+    onadd: () => void;
+    onsignin: () => void;
+    onsignout: () => void;
+    onremove: () => void;
+    onconfirmremove: (value: boolean) => void;
+    oncancelremove: () => void;
+    ontoggledev: (enabled: boolean) => void;
+    oncheckupdate: () => void;
+    oninstallupdate: () => void;
+    ondiagnostics: () => void;
+    onshowadd: () => void;
+  } = $props();
+
+  let autostart = $state(false);
+  let autostartError = $state("");
+
+  onMount(() => {
+    api
+      .autostartEnabled()
+      .then((enabled) => {
+        autostart = enabled;
+      })
+      .catch(() => {
+        autostart = false;
+      });
+  });
+
+  async function toggleAutostart(enabled: boolean) {
+    autostartError = "";
+    try {
+      autostart = await api.setAutostart(enabled);
+    } catch (caught) {
+      autostartError = caught instanceof Error ? caught.message : "something went wrong";
+      autostart = await api.autostartEnabled().catch(() => autostart);
+    }
+  }
+</script>
+
+<section class="card">
+  <h2>This server</h2>
+  {#if !active}
+    <p>Add an Alliance Auth server to sign in.</p>
+  {:else}
+    <p>{active.displayName}</p>
+    <p class="muted">{active.baseUrl}</p>
+    {#if active.mixedScript}
+      <div class="banner">This host mixes Unicode scripts. Compare {active.hostUnicode} with {active.hostAscii}.</div>
+    {/if}
+    {#if session?.warning}
+      <div class="banner">{session.warning}</div>
+    {/if}
+    {#if session?.persistence === "session-only"}
+      <div class="banner">This sign-in is kept in memory only. It ends when you quit the app. Nothing is written to a file.</div>
+    {/if}
+    {#if session?.signedIn}
+      <p>
+        Signed in as {session.mainCharacter ?? session.username}
+        {#if session.stateName}
+          · {session.stateName}
+        {/if}
+      </p>
+      <p class="muted">Refresh token storage: {session.persistence === "keychain" ? "OS keychain" : "memory only"}</p>
+      <div class="row">
+        <button onclick={onsignout} disabled={busy !== ""}>{busy === "logout" ? "Signing out…" : "Sign out"}</button>
+        <button onclick={() => onconfirmremove(true)}>Remove server</button>
+      </div>
+    {:else}
+      <p>Sign in opens Alliance Auth in your system browser. The app never sees your password.</p>
+      <div class="row">
+        <button class="primary" onclick={onsignin} disabled={busy !== ""}>
+          {busy === "login" ? "Waiting for the browser…" : "Sign in"}
+        </button>
+        <button onclick={() => onconfirmremove(true)}>Remove server</button>
+      </div>
+    {/if}
+    {#if confirmRemove}
+      <div class="banner">
+        Remove {active.displayName}? The saved sign-in for this server is deleted from the keychain.
+        <div class="row">
+          <button class="danger" onclick={onremove} disabled={busy !== ""}>Remove</button>
+          <button onclick={oncancelremove}>Cancel</button>
+        </div>
+      </div>
+    {/if}
+  {/if}
+  <p class="muted">Admin pages and ESI scope grants open in the system browser. They are not shown inside this window.</p>
+  <p class="muted">{servers.length} server{servers.length === 1 ? "" : "s"} saved. Switch from the icon rail.</p>
+</section>
+
+<section class="card">
+  <h2>{showAdd ? "Add a server" : "Add a server"}</h2>
+  <p class="muted">Paste the origin, for example https://auth.example.com. The app checks TLS and shows the host before saving it.</p>
+  {#if !showAdd}
+    <button onclick={onshowadd}>Add server</button>
+  {:else}
+    <label for="name">Display name</label>
+    <input id="name" type="text" bind:value={name} autocomplete="off" />
+    <label for="url">Alliance Auth URL</label>
+    <input id="url" type="url" bind:value={url} placeholder="https://auth.example.com" autocomplete="off" />
+    <div class="row">
+      <button onclick={onlookup} disabled={busy !== ""}>{busy === "preview" ? "Checking…" : "Check server"}</button>
+    </div>
+    {#if preview}
+      <p>
+        Host: {preview.hostUnicode}
+        {#if preview.hostUnicode !== preview.hostAscii}
+          ({preview.hostAscii})
+        {/if}
+      </p>
+      <p>TLS: {preview.tls === "verified" ? "verified by the system trust store" : "development server, no TLS"}</p>
+      <p>OIDC client: {preview.clientId}</p>
+      {#each preview.warnings as warning}
+        <div class="banner">{warning}</div>
+      {/each}
+      <div class="row">
+        <button class="primary" onclick={onadd} disabled={busy !== "" || name.trim() === ""}>Save server</button>
+      </div>
+    {/if}
+  {/if}
+</section>
+
+{#if config?.canEnableHttpLocalhost}
+  <section class="card">
+    <label class="check">
+      <input
+        type="checkbox"
+        checked={config.allowHttpLocalhost}
+        onchange={(event) => ontoggledev(event.currentTarget.checked)}
+      />
+      <span>Development servers (localhost only)</span>
+    </label>
+  </section>
+{/if}
+
+<section class="card">
+  <h2>App</h2>
+  <label class="check">
+    <input type="checkbox" checked={autostart} onchange={(event) => toggleAutostart(event.currentTarget.checked)} />
+    <span>Start AA Desktop when I sign in to my computer (opens in the tray)</span>
+  </label>
+  {#if autostartError}
+    <p class="muted">{autostartError}</p>
+  {/if}
+  <p class="muted">Closing the window keeps AA Desktop running in the tray, so uploads continue. Use Quit in the tray menu to stop it.</p>
+  {#if update}
+    <p class="muted">AA Desktop {update.currentVersion}</p>
+    {#if update.enabled}
+      <button onclick={oncheckupdate} disabled={update.installing}>Check for updates</button>
+    {:else}
+      <p class="muted">This build does not update itself.</p>
+    {/if}
+    {#if update.available}
+      <p>AA Desktop {update.available} is available.</p>
+      {#if update.notes}
+        <pre class="notes">{update.notes}</pre>
+      {/if}
+      <p class="muted">The download is checked against this app's signing key before it installs. The app restarts afterwards.</p>
+      <button class="primary" onclick={oninstallupdate} disabled={update.installing}>
+        {update.installing ? "Installing…" : "Install and restart"}
+      </button>
+    {:else if update.error}
+      <div class="banner">{update.error}</div>
+    {/if}
+  {/if}
+  <div class="row">
+    <button onclick={ondiagnostics}>Copy diagnostics</button>
+  </div>
+  {#if diagnostics}
+    <pre class="muted">{diagnostics}</pre>
+  {/if}
+</section>

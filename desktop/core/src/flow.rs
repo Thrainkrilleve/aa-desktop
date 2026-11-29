@@ -228,7 +228,18 @@ fn route(mock: &Mock, request: &HttpRequest) -> Vec<u8> {
                 } else {
                     serde_json::json!(["desktop.core"])
                 },
-                "modules_available": ["pilotstats"]
+                "modules_available": ["pilotstats"],
+                "characters": [{
+                    "character_id": 100,
+                    "character_name": "Pilot One",
+                    "corporation_id": 200,
+                    "corporation_name": "Example Corp",
+                    "corporation_ticker": "EXC",
+                    "alliance_id": null,
+                    "alliance_name": null,
+                    "alliance_ticker": null,
+                    "is_main": true
+                }]
             }))
         }
         ("GET", "/api/desktop/v1/modules") => {
@@ -451,6 +462,12 @@ async fn login_stores_the_refresh_token_in_the_keychain_only() {
     assert_eq!(session.persistence, "keychain");
     assert_eq!(session.username.as_deref(), Some("pilot"));
     assert_eq!(session.main_character.as_deref(), Some("Pilot One"));
+    assert_eq!(session.characters.len(), 1);
+    assert!(session.characters[0].is_main);
+    assert_eq!(
+        session.characters[0].corporation_name.as_deref(),
+        Some("Example Corp")
+    );
 
     let links = app.launcher().await.unwrap();
     assert_eq!(links.len(), 1);

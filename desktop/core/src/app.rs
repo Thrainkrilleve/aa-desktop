@@ -50,6 +50,20 @@ pub struct ServerPreview {
     pub warnings: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedCharacter {
+    pub character_id: i64,
+    pub character_name: String,
+    pub corporation_id: Option<i64>,
+    pub corporation_name: Option<String>,
+    pub corporation_ticker: Option<String>,
+    pub alliance_id: Option<i64>,
+    pub alliance_name: Option<String>,
+    pub alliance_ticker: Option<String>,
+    pub is_main: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
@@ -61,6 +75,8 @@ pub struct SessionView {
     pub warning: Option<String>,
     /// Scopes the current token holds, as the bridge reports them.
     pub scopes: Vec<String>,
+    /// Linked characters from `GET /me`. Empty when the server omits them.
+    pub characters: Vec<LinkedCharacter>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -94,6 +110,7 @@ struct Session {
     state_name: Option<String>,
     warning: Option<String>,
     scopes: Vec<String>,
+    characters: Vec<LinkedCharacter>,
 }
 
 #[derive(Clone, Copy)]
@@ -554,6 +571,7 @@ impl App {
             state_name: me.state_name,
             warning: warning.clone(),
             scopes: me.scopes,
+            characters: me.characters,
         };
         let view = session_view(&session);
         self.sessions.lock().expect("sessions").insert(id, session);
@@ -737,6 +755,7 @@ impl App {
             state_name: me.state_name,
             warning: warning.clone(),
             scopes: me.scopes,
+            characters: me.characters,
         };
         let view = session_view(&session);
         self.sessions.lock().expect("sessions").insert(id, session);
@@ -916,6 +935,7 @@ fn session_view(session: &Session) -> SessionView {
         state_name: session.state_name.clone(),
         warning: session.warning.clone(),
         scopes: session.scopes.clone(),
+        characters: session.characters.clone(),
     }
 }
 
@@ -928,6 +948,7 @@ fn signed_out(warning: Option<String>) -> SessionView {
         state_name: None,
         warning,
         scopes: Vec::new(),
+        characters: Vec::new(),
     }
 }
 
@@ -949,6 +970,7 @@ struct Me {
     main_character: Option<String>,
     state_name: Option<String>,
     scopes: Vec<String>,
+    characters: Vec<LinkedCharacter>,
 }
 
 async fn fetch_me(http: &Client, url: &Url, access_token: &str) -> Result<Me, CoreError> {
@@ -987,7 +1009,117 @@ async fn fetch_me(http: &Client, url: &Url, access_token: &str) -> Result<Me, Co
         main_character: main,
         state_name: state,
         scopes,
+        characters: characters_from_me(&value),
     })
+}
+
+fn characters_from_me(value: &serde_json::Value) -> Vec<LinkedCharacter> {
+    let Some(items) = value
+        .get("characters")
+        .and_then(serde_json::Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut characters = Vec::new();
+    for item in items.iter().take(40) {
+        let Some(character) = one_character(item) else {
+            continue;
+        };
+        if characters
+            .iter()
+            .any(|existing: &LinkedCharacter| existing.character_id == character.character_id)
+        {
+            continue;
+        }
+        characters.push(character);
+    }
+    characters.sort_by(|left, right| {
+        right
+            .is_main
+            .cmp(&left.is_main)
+            .then_with(|| left.character_name.cmp(&right.character_name))
+    });
+    characters
+}
+
+fn one_character(item: &serde_json::Value) -> Option<LinkedCharacter> {
+    let character_id = item.get("character_id")?.as_i64().filter(|id| *id > 0)?;
+    let character_name = plain_label(item.get("character_name")?.as_str()?, 80)?;
+    Some(LinkedCharacter {
+        character_id,
+        character_name,
+        corporation_id: optional_id(item, "corporation_id"),
+        corporation_name: optional_label(item, "corporation_name"),
+        corporation_ticker: optional_label(item, "corporation_ticker"),
+        alliance_id: optional_id(item, "alliance_id"),
+        alliance_name: optional_label(item, "alliance_name"),
+        alliance_ticker: optional_label(item, "alliance_ticker"),
+        is_main: item.get("is_main").and_then(serde_json::Value::as_bool) == Some(true),
+    })
+}
+
+fn optional_id(item: &serde_json::Value, name: &str) -> Option<i64> {
+    item.get(name)?.as_i64().filter(|id| *id > 0)
+}
+
+fn optional_label(item: &serde_json::Value, name: &str) -> Option<String> {
+    plain_label(item.get(name)?.as_str()?, 80)
+}
+
+fn plain_label(value: &str, limit: usize) -> Option<String> {
+    let text = value.trim();
+    if text.is_empty() || text.chars().count() > limit {
+        return None;
+    }
+    if text.contains(['<', '>']) || text.chars().any(|ch| ch.is_control()) {
+        return None;
+    }
+    Some(text.to_string())
+}
+
+#[cfg(test)]
+mod me_characters {
+    use super::characters_from_me;
+
+    #[test]
+    fn characters_are_taken_from_me_and_secrets_are_not() {
+        let value = serde_json::json!({
+            "characters": [
+                {
+                    "character_id": 101,
+                    "character_name": "Pilot Two",
+                    "corporation_id": 201,
+                    "corporation_name": "Other Corp",
+                    "corporation_ticker": "OTH",
+                    "alliance_id": null,
+                    "alliance_name": null,
+                    "alliance_ticker": null,
+                    "is_main": false,
+                    "owner_hash": "do-not-keep"
+                },
+                {
+                    "character_id": 100,
+                    "character_name": "Pilot One",
+                    "corporation_name": "Example Corp",
+                    "is_main": true
+                },
+                {"character_id": 100, "character_name": "Pilot One", "is_main": true}
+            ]
+        });
+        let characters = characters_from_me(&value);
+        assert_eq!(characters.len(), 2);
+        assert_eq!(characters[0].character_name, "Pilot One");
+        assert!(characters[0].is_main);
+        assert_eq!(characters[1].character_name, "Pilot Two");
+        assert_eq!(
+            characters[0].corporation_name.as_deref(),
+            Some("Example Corp")
+        );
+        let raw = serde_json::to_string(&characters).unwrap();
+        assert!(!raw.contains("owner_hash"));
+        assert!(!raw.contains("do-not-keep"));
+        assert!(characters_from_me(&serde_json::json!({})).is_empty());
+    }
 }
 
 #[derive(serde::Deserialize)]

@@ -18,6 +18,7 @@ fn main() {
             "sign_out",
             "launcher",
             "open_link",
+            "open_admin",
             "diagnostics",
             "modules",
             "pilotstats_view",

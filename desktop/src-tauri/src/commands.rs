@@ -121,6 +121,15 @@ pub async fn launcher(state: Core<'_>) -> Result<Vec<LauncherLinkView>, CmdError
     state.launcher().await.map_err(CmdError::from)
 }
 
+/// Open Alliance Auth's admin site for the active server, in the system browser.
+/// The path is fixed; the window cannot choose a URL.
+#[tauri::command]
+pub fn open_admin(state: Core<'_>) -> Result<(), CmdError> {
+    let url = state.site_url(aa_desktop_core::ADMIN_PATH)?;
+    open::that(url.as_str()).map_err(|_| CoreError::msg("could not open the system browser"))?;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn open_link(state: Core<'_>, id: String) -> Result<(), CmdError> {
     let url = state.link_target(&id)?;
