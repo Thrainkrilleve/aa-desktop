@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { PilotstatsReply } from "../lib/api";
+  import { formatCount, formatIsk } from "../lib/numbers";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
   import Gate from "./Gate.svelte";
 
@@ -43,8 +44,8 @@
     }
     oninspect(characterName(row.character) || `Session ${row.id}`, [
       text(row.activity_label),
-      `Damage dealt: ${text(row.damage_out) || "0"}`,
-      `ISK/h: ${text(row.isk_per_hour) || "—"}`,
+      `Damage dealt: ${formatCount(row.damage_out) || "0"}`,
+      `ISK/h: ${formatIsk(row.isk_per_hour, "ISK/h") || "—"}`,
     ].filter((line) => line.length > 0), row.id);
     onsession(row.id);
   }
@@ -87,7 +88,7 @@
               />
               <button class="linkish" onclick={() => open(row)}>{characterName(row.character) || text(row.source_filename)}</button>
             </label>
-            <span class="muted">{text(row.damage_out)} · {text(row.started)}</span>
+            <span class="muted">{formatCount(row.damage_out)} · {text(row.started)}</span>
             {#if pendingDelete === row.id}
               <button onclick={() => typeof row.id === "number" && remove(row.id)}>Delete this upload</button>
               <button onclick={() => (pendingDelete = null)}>Keep</button>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { LinkedCharacter, ModuleView, PilotstatsReply, RecentResult, SessionView, WatchView } from "../lib/api";
+  import { formatCount, formatIsk } from "../lib/numbers";
   import { loadCall, record, text } from "../lib/pilotstats";
   import Gate from "./Gate.svelte";
 
@@ -99,14 +100,14 @@
   {:else}
     <Gate reply={summary} loading={summaryLoading} {onapprove}>
       {#if widget}
-        <div class="tiles">
-          <div class="tile"><span class="muted">Damage dealt</span>{text(widget.damage_out) || "0"}</div>
-          <div class="tile"><span class="muted">Reps given</span>{text(widget.reps_given) || "0"}</div>
-          <div class="tile"><span class="muted">Uploads</span>{text(widget.upload_count) || "0"}</div>
-          <div class="tile"><span class="muted">Payout ISK</span>{text(widget.payout_isk) || "0"}</div>
-          <div class="tile"><span class="muted">ISK/h</span>{text(widget.isk_per_hour) || "—"}</div>
-          <div class="tile"><span class="muted">Kills</span>{text(widget.kills) || "0"}</div>
-          <div class="tile"><span class="muted">Rank</span>{text(widget.rank) || "—"}</div>
+        <div class="stat-tiles">
+          <div class="stat-tile"><span class="stat-label">Damage dealt</span><span class="stat-value">{formatCount(widget.damage_out) || "0"}</span></div>
+          <div class="stat-tile"><span class="stat-label">Reps given</span><span class="stat-value">{formatCount(widget.reps_given) || "0"}</span></div>
+          <div class="stat-tile"><span class="stat-label">Uploads</span><span class="stat-value">{formatCount(widget.upload_count) || "0"}</span></div>
+          <div class="stat-tile"><span class="stat-label">Payout ISK</span><span class="stat-value">{formatIsk(widget.payout_isk) || "0 ISK"}</span></div>
+          <div class="stat-tile"><span class="stat-label">ISK/h</span><span class="stat-value">{formatIsk(widget.isk_per_hour, "ISK/h") || "—"}</span></div>
+          <div class="stat-tile"><span class="stat-label">Kills</span><span class="stat-value">{formatCount(widget.kills) || "0"}</span></div>
+          <div class="stat-tile"><span class="stat-label">Rank</span><span class="stat-value">{text(widget.rank) || "—"}</span></div>
         </div>
         {#if record(widget.last_session) && typeof record(widget.last_session)?.id === "number"}
           <button onclick={() => onsession(record(widget.last_session)?.id as number)}>

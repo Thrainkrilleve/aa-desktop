@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { PilotstatsReply } from "../lib/api";
+  import { formatCount, formatRate } from "../lib/numbers";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
   import Gate from "./Gate.svelte";
 
@@ -55,7 +56,7 @@
                   onsession(session.id);
                 }
               }}>{characterName(pilot.character) || "Pilot"}</button>
-              <span class="muted">{text(record(pilot.totals)?.damage_out)} damage · {text(pilot.dps)} DPS</span>
+              <span class="muted">{formatCount(record(pilot.totals)?.damage_out)} damage · {formatRate(pilot.dps) || "—"} DPS</span>
             </li>
           {/each}
         </ul>
