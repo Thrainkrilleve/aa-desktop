@@ -88,6 +88,8 @@ pub async fn send_module(
     let method = match method {
         ModuleMethod::Get => Method::GET,
         ModuleMethod::Post => Method::POST,
+        ModuleMethod::Put => Method::PUT,
+        ModuleMethod::Delete => Method::DELETE,
     };
     let mut request = http
         .request(method, url.clone())

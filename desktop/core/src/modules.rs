@@ -65,6 +65,8 @@ pub enum ModuleBody {
 pub enum ModuleMethod {
     Get,
     Post,
+    Put,
+    Delete,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -286,6 +288,48 @@ pub fn module_url(base: &Url, id: &str, path: &str) -> Result<Url, CoreError> {
     Ok(url)
 }
 
+/// `module_url` plus a query the core built itself.
+///
+/// Keys are short lowercase names. Values are short ASCII tokens (letters,
+/// digits, comma, underscore, hyphen) or empty. The path itself still cannot
+/// carry a query.
+pub fn module_url_query(
+    base: &Url,
+    id: &str,
+    path: &str,
+    query: &[(&str, &str)],
+) -> Result<Url, CoreError> {
+    let mut url = module_url(base, id, path)?;
+    if query.is_empty() {
+        return Ok(url);
+    }
+    if query.len() > 8 {
+        return Err(CoreError::msg("that module query is not valid"));
+    }
+    {
+        let mut pairs = url.query_pairs_mut();
+        for (key, value) in query {
+            if !valid_query_key(key) || !valid_query_value(value) {
+                return Err(CoreError::msg("that module query is not valid"));
+            }
+            pairs.append_pair(key, value);
+        }
+    }
+    Ok(url)
+}
+
+fn valid_query_key(key: &str) -> bool {
+    let bytes = key.as_bytes();
+    (1..=24).contains(&bytes.len()) && bytes.iter().all(|b| b.is_ascii_lowercase() || *b == b'_')
+}
+
+fn valid_query_value(value: &str) -> bool {
+    value.len() <= 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b',' | b'_' | b'-'))
+}
+
 /// `Retry-After` in seconds, from a header value. Defaults to 60 and is
 /// capped to one hour; HTTP-date values fall back to the default.
 pub fn retry_after_seconds(header: Option<&str>) -> u64 {
@@ -361,6 +405,31 @@ mod tests {
         assert!(module_url(&base(), "core", "x").is_err());
         assert!(module_url(&base(), "../x", "y").is_err());
         assert!(module_url(&base(), "pilotstats", &"a".repeat(300)).is_err());
+        let queried = module_url_query(
+            &base(),
+            "pilotstats",
+            "leaderboard",
+            &[("range", "7d"), ("sort", "damage_out"), ("ids", "1,2")],
+        )
+        .unwrap();
+        assert_eq!(
+            queried.as_str(),
+            "https://auth.example.com/api/desktop/v1/modules/pilotstats/leaderboard?range=7d&sort=damage_out&ids=1%2C2"
+        );
+        assert!(module_url_query(&base(), "pilotstats", "leaderboard?x=1", &[]).is_err());
+        assert!(
+            module_url_query(&base(), "pilotstats", "leaderboard", &[("Range", "7d")]).is_err()
+        );
+        assert!(
+            module_url_query(&base(), "pilotstats", "leaderboard", &[("range", "7d 1")]).is_err()
+        );
+        assert!(module_url_query(
+            &base(),
+            "pilotstats",
+            "leaderboard",
+            &[("range", "https://evil.example.com")]
+        )
+        .is_err());
     }
 
     #[test]

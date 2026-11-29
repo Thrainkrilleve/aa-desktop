@@ -10,6 +10,7 @@
     watching,
     onnavigate,
     onadmin,
+    onstatus,
   }: {
     server: ServerView | null;
     session: SessionView | null;
@@ -18,6 +19,7 @@
     watching: boolean;
     onnavigate: (route: Route) => void;
     onadmin: () => void;
+    onstatus: () => void;
   } = $props();
 
   const webOnly = $derived(
@@ -28,11 +30,20 @@
   );
 
   function current(id: Route): "page" | undefined {
-    return route === id ? "page" : undefined;
+    if (route === id) {
+      return "page";
+    }
+    if (id === "fleets" && route === "fleet") {
+      return "page";
+    }
+    if (id === "uploads" && (route === "session" || route === "compare")) {
+      return "page";
+    }
+    return undefined;
   }
 
   function itemClass(id: Route): string {
-    return route === id ? "nav-item current" : "nav-item";
+    return current(id) ? "nav-item current" : "nav-item";
   }
 </script>
 
@@ -67,6 +78,18 @@
       <span class="badge">Watching</span>
     {/if}
   </button>
+  <button class={itemClass("events")} aria-current={current("events")} onclick={() => onnavigate("events")}>
+    {routeTitle("events")}
+  </button>
+  <button class={itemClass("fleets")} aria-current={current("fleets")} onclick={() => onnavigate("fleets")}>
+    {routeTitle("fleets")}
+  </button>
+  <button class={itemClass("uploads")} aria-current={current("uploads")} onclick={() => onnavigate("uploads")}>
+    {routeTitle("uploads")}
+  </button>
+  <button class={itemClass("privacy")} aria-current={current("privacy")} onclick={() => onnavigate("privacy")}>
+    {routeTitle("privacy")}
+  </button>
 
   <p class="section-label">App</p>
   <button class={itemClass("settings")} aria-current={current("settings")} onclick={() => onnavigate("settings")}>
@@ -87,6 +110,7 @@
 
   <div class="rail-foot">
     <button class="admin" onclick={onadmin} disabled={!server}>Admin (Web)</button>
-    <p class="web-note">Opens this server's admin site in your browser.</p>
+    <button class="admin" onclick={onstatus} disabled={!server}>Pilot Stats Status (Web)</button>
+    <p class="web-note">Admin and Pilot Stats status open in your browser. They are not embedded here.</p>
   </div>
 </nav>

@@ -17,6 +17,7 @@ mod loopback;
 mod modules;
 mod oidc;
 mod packages;
+mod pilotstats;
 mod pkce;
 mod profiles;
 mod redact;
@@ -32,6 +33,9 @@ pub use modules::{
     ModuleBody, ModuleError, ModuleMethod, ModuleResponse, ModuleScopeView, ModuleView,
 };
 pub use packages::PackageInstall;
+pub use pilotstats::{
+    call as pilotstats_call, site_page, PilotstatsCall, PilotstatsReply, READ_SCOPE,
+};
 pub use url_policy::ADMIN_PATH;
 pub use watcher::{GamelogWatcher, WatchState, WatchStatus, WatchView, SCAN_INTERVAL};
 

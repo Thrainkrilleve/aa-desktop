@@ -1,5 +1,7 @@
 <script lang="ts">
-  import type { LinkedCharacter, ModuleView, RecentResult, SessionView, WatchView } from "../lib/api";
+  import type { LinkedCharacter, ModuleView, PilotstatsReply, RecentResult, SessionView, WatchView } from "../lib/api";
+  import { loadCall, record, text } from "../lib/pilotstats";
+  import Gate from "./Gate.svelte";
 
   let {
     session,
@@ -7,13 +9,40 @@
     watch,
     oncharacter,
     onupload,
+    onapprove,
+    onsession,
   }: {
     session: SessionView | null;
     modules: ModuleView[];
     watch: WatchView | null;
     oncharacter: (character: LinkedCharacter) => void;
     onupload: (result: RecentResult) => void;
+    onapprove: () => void;
+    onsession: (id: number) => void;
   } = $props();
+
+  let summary = $state<PilotstatsReply | null>(null);
+  let summaryLoading = $state(false);
+  const widget = $derived(record(summary?.body));
+
+  $effect(() => {
+    if (!session?.signedIn) {
+      summary = null;
+      summaryLoading = false;
+      return;
+    }
+    let current = true;
+    summaryLoading = true;
+    void loadCall({ op: "dashboard" }).then((loaded) => {
+      if (current) {
+        summary = loaded;
+        summaryLoading = false;
+      }
+    });
+    return () => {
+      current = false;
+    };
+  });
 
   const health = $derived.by(() => {
     if (!watch) {
@@ -60,6 +89,32 @@
         </li>
       {/each}
     </ul>
+  {/if}
+</section>
+
+<section class="card">
+  <h2>Pilot Stats</h2>
+  {#if !session?.signedIn}
+    <p class="muted">Sign in to load the dashboard widget.</p>
+  {:else}
+    <Gate reply={summary} loading={summaryLoading} {onapprove}>
+      {#if widget}
+        <div class="tiles">
+          <div class="tile"><span class="muted">Damage dealt</span>{text(widget.damage_out) || "0"}</div>
+          <div class="tile"><span class="muted">Reps given</span>{text(widget.reps_given) || "0"}</div>
+          <div class="tile"><span class="muted">Uploads</span>{text(widget.upload_count) || "0"}</div>
+          <div class="tile"><span class="muted">Payout ISK</span>{text(widget.payout_isk) || "0"}</div>
+          <div class="tile"><span class="muted">ISK/h</span>{text(widget.isk_per_hour) || "—"}</div>
+          <div class="tile"><span class="muted">Kills</span>{text(widget.kills) || "0"}</div>
+          <div class="tile"><span class="muted">Rank</span>{text(widget.rank) || "—"}</div>
+        </div>
+        {#if record(widget.last_session) && typeof record(widget.last_session)?.id === "number"}
+          <button onclick={() => onsession(record(widget.last_session)?.id as number)}>
+            Open last session
+          </button>
+        {/if}
+      {/if}
+    </Gate>
   {/if}
 </section>
 

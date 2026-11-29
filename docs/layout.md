@@ -6,7 +6,7 @@ This repository holds AA Desktop: a Tauri shell, browser OIDC login, the `aa-des
 
 | Path | Role |
 | --- | --- |
-| `desktop/src/` | Svelte 5 Command Deck shell. A server icon rail, a module rail, a route workspace, a collapsible inspector, and a bottom status bar. It calls Tauri commands and does not hold tokens or talk to Alliance Auth. Admin opens in the system browser. |
+| `desktop/src/` | Svelte 5 Command Deck shell. A server icon rail, a module rail, a route workspace, a collapsible inspector, and a bottom status bar. It calls Tauri commands and does not hold tokens or talk to Alliance Auth. Admin and Pilot Stats status open in the system browser. |
 | `desktop/src-tauri/` | Window, CSP, and the capability file. Commands forward into the core. |
 | `desktop/src-tauri/capabilities/main.json` | The only capability. It names shell commands. There is no `fs`, `shell`, `http`, or `opener` permission. |
 | `desktop/src-tauri/tauri.conf.json` | Production CSP and the dev CSP. Neither uses `unsafe-inline` or `unsafe-eval`. |
@@ -33,13 +33,14 @@ Profiles are `servers.json` in the app config directory: display name, origin, a
 
 - Sign-in asks for `openid profile offline_access desktop.core` plus each scope in the profile's `moduleScopes` that the server's discovery document still lists. A module the server dropped therefore cannot make sign-in fail.
 - `App::enable_module` adds a module's scopes and, if the token does not hold them yet, runs the browser sign-in again for consent. If the user cancels, or the server does not grant the scopes, the module stays off and `moduleScopes` is restored. `App::disable_module` removes them; calls stop at once and the token loses the scope at the next sign-in.
-- `App::module_request(server, module, method, path, body)` is the only way the core calls a module route.
+- `App::module_request(server, module, method, path, query, body)` is the only way the core calls a module route.
   - The module must be listed by the server for this user and turned on locally.
-  - `path` is relative to `modules/<id>/`. `..`, empty segments, percent-encoding, queries and absolute URLs are refused before anything is sent.
+  - `path` is relative to `modules/<id>/`. `..`, empty segments, percent-encoding, a query in the path, and absolute URLs are refused before anything is sent. `query` is a list the core built itself: short lowercase keys and short token values.
+  - Methods are GET, POST, PUT, and DELETE.
   - The bearer token is added in Rust. A 401 refreshes once (single flight per server) and retries once.
   - Errors come back typed: 403 `insufficient_scope` is `NeedsConsent`, other 403s are `Forbidden`, 429 is `Throttled { retry_after }`, and a non-JSON body is an error.
   - Bodies are JSON or one multipart file, capped at 32 MiB.
-- None of this is a webview command yet. The shell gets narrow commands for it with the Pilot Stats panel.
+- The shell reaches this through narrow commands. `pilotstats_call` runs one named Pilot Stats operation. It does not take a URL.
 
 ## Gamelog watcher
 
@@ -62,8 +63,13 @@ Profiles are `servers.json` in the app config directory: display name, origin, a
   - In each case the status says which, and the next scan tries again where that makes sense.
 - **On disk.**
   - `watcher.json`: per server, on/off, the folder, and "include older".
-  - `gamelogs.json`: per server, file name → size, character and last result, plus the last 50 results.
+  - `gamelogs.json`: per server, file name → size, character, last result, and the `parse_version` that upload was parsed with, plus the last 50 results and the server's current `parse_version`.
   - Neither holds log text or tokens; both writers refuse token-looking content. File names read back from disk are checked before they are used as paths.
+- **Parser version.** `GET characters` returns `parse_version`. When that number moves up, logs still in the folder that were uploaded under an older version (or before a version was stored) are sent again, up to 25 per scan. The status bar shows the version and how many of those logs are still waiting. Re-sync runs one scan even if automatic upload is off. A missing `parse_version` on an older server leaves the old skip-if-unchanged behavior in place.
+
+## Pilot Stats views
+
+`desktop/core/src/pilotstats.rs` names each Pilot Stats JSON operation (leaderboard, dashboard, my stats, session, compare, events, fleets, settings, uploads, privacy, wallet opt-out, delete). The window cannot pass a URL. A 404, a missing read scope, or a missing permission comes back as a reply the view shows inline; one refused call does not blank the rest of the shell. Wallet connect, fleet-boss ESI, and Pilot Stats status open fixed site paths in the system browser. Turning read on runs the same browser consent as turning the module on, and asks for `desktop.pilotstats.read` together with `desktop.pilotstats.upload`.
 
 ## Releases and updates
 

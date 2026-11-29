@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pilotstats-enable-read"
+description = "Enables the pilotstats_enable_read command without any pre-configured scope."
+commands.allow = ["pilotstats_enable_read"]
+
+[[permission]]
+identifier = "deny-pilotstats-enable-read"
+description = "Denies the pilotstats_enable_read command without any pre-configured scope."
+commands.deny = ["pilotstats_enable_read"]

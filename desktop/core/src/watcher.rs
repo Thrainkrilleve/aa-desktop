@@ -54,6 +54,10 @@ pub struct WatchStatus {
     pub retry_at: Option<DateTime<Utc>>,
     /// Uploads sent in the last scan.
     pub sent: usize,
+    /// `parse_version` from the last character-list response.
+    pub parse_version: Option<u32>,
+    /// Logs still on disk that were uploaded under an older parser.
+    pub parser_behind: usize,
 }
 
 impl WatchStatus {
@@ -64,6 +68,8 @@ impl WatchStatus {
             last_scan: None,
             retry_at: None,
             sent: 0,
+            parse_version: None,
+            parser_behind: 0,
         }
     }
 
@@ -95,6 +101,8 @@ struct Inner {
     state: BTreeMap<Uuid, ServerLogs>,
     status: HashMap<Uuid, WatchStatus>,
     characters: HashMap<Uuid, (HashSet<String>, DateTime<Utc>)>,
+    /// One forced scan, including when automatic upload is off.
+    resync: HashSet<Uuid>,
     throttled_until: HashMap<Uuid, DateTime<Utc>>,
     paused: bool,
 }
@@ -155,13 +163,19 @@ impl GamelogWatcher {
             .folder
             .clone()
             .or_else(|| self.default_folder.clone());
-        let status = inner.status.get(&profile).cloned().unwrap_or_else(|| {
+        let mut status = inner.status.get(&profile).cloned().unwrap_or_else(|| {
             WatchStatus::new(if settings.enabled {
                 WatchState::Watching
             } else {
                 WatchState::Off
             })
         });
+        if status.parse_version.is_none() {
+            status.parse_version = inner
+                .state
+                .get(&profile)
+                .and_then(|logs| logs.parse_version);
+        }
         WatchView {
             enabled: settings.enabled,
             include_older: settings.include_older,
@@ -225,6 +239,13 @@ impl GamelogWatcher {
         Ok(self.view(profile))
     }
 
+    /// Queue one scan that re-uploads logs stored under an older parser.
+    /// Works once even when automatic upload is off or paused.
+    pub fn request_resync(&self, profile: Uuid) {
+        self.inner.lock().expect("watcher").resync.insert(profile);
+        self.wake();
+    }
+
     /// Pause or resume uploads for every server (the tray's "Pause").
     pub fn set_paused(&self, paused: bool) {
         self.inner.lock().expect("watcher").paused = paused;
@@ -280,6 +301,19 @@ impl GamelogWatcher {
         if status.last_scan.is_none() && status.state == WatchState::Watching {
             status.last_scan = Some(now);
         }
+        if status.parse_version.is_none() {
+            let inner = self.inner.lock().expect("watcher");
+            if let Some(previous) = inner.status.get(&profile) {
+                status.parse_version = previous.parse_version;
+                status.parser_behind = previous.parser_behind;
+            }
+            if status.parse_version.is_none() {
+                status.parse_version = inner
+                    .state
+                    .get(&profile)
+                    .and_then(|logs| logs.parse_version);
+            }
+        }
         self.inner
             .lock()
             .expect("watcher")
@@ -289,18 +323,19 @@ impl GamelogWatcher {
     }
 
     async fn scan_inner(&self, profile: Uuid, now: DateTime<Utc>) -> WatchStatus {
-        let (settings, paused, throttled_until) = {
-            let inner = self.inner.lock().expect("watcher");
+        let (settings, paused, throttled_until, force) = {
+            let mut inner = self.inner.lock().expect("watcher");
             (
                 inner.settings.get(&profile).cloned().unwrap_or_default(),
                 inner.paused,
                 inner.throttled_until.get(&profile).copied(),
+                inner.resync.remove(&profile),
             )
         };
-        if !settings.enabled {
+        if !settings.enabled && !force {
             return WatchStatus::new(WatchState::Off);
         }
-        if paused {
+        if paused && !force {
             return WatchStatus::new(WatchState::Paused);
         }
         if let Some(until) = throttled_until.filter(|until| *until > now) {
@@ -326,7 +361,7 @@ impl GamelogWatcher {
             );
         }
 
-        let owned = match self.owned_characters(profile, now).await {
+        let (owned, server_parse) = match self.owned_characters(profile, now).await {
             Ok(owned) => owned,
             Err(error) => return self.stop(profile, now, error, 0),
         };
@@ -336,15 +371,22 @@ impl GamelogWatcher {
         };
 
         let mut sent = 0;
-        for file in files {
+        for file in &files {
             if sent >= MAX_UPLOADS_PER_SCAN {
                 break;
             }
             let record = self.record_of(profile, &file.name);
-            match gamelog::decide(&file, record.as_ref(), &owned, settings.include_older, now) {
+            match gamelog::decide_parsed(
+                &file,
+                record.as_ref(),
+                &owned,
+                settings.include_older,
+                now,
+                server_parse,
+            ) {
                 Decision::Unchanged | Decision::TooOld => continue,
                 Decision::TooLarge => {
-                    self.remember(profile, &file, None, "too_large", None, None);
+                    self.remember(profile, &file, None, "too_large", None, None, None);
                     continue;
                 }
                 Decision::ReadHeader => {}
@@ -356,7 +398,7 @@ impl GamelogWatcher {
             {
                 AfterHeader::Wait => continue,
                 AfterHeader::NotGamelog => {
-                    self.remember(profile, &file, None, "not_gamelog", None, None);
+                    self.remember(profile, &file, None, "not_gamelog", None, None, None);
                     continue;
                 }
                 AfterHeader::OtherCharacter { character } => {
@@ -365,6 +407,7 @@ impl GamelogWatcher {
                         &file,
                         Some(character),
                         "other_character",
+                        None,
                         None,
                         None,
                     );
@@ -382,7 +425,7 @@ impl GamelogWatcher {
             };
             let response = self
                 .app
-                .module_request(profile, MODULE_ID, ModuleMethod::Post, "upload", &body)
+                .module_request(profile, MODULE_ID, ModuleMethod::Post, "upload", &[], &body)
                 .await;
             match response {
                 Ok(response) => {
@@ -416,28 +459,51 @@ impl GamelogWatcher {
                             .characters
                             .remove(&profile);
                     }
-                    self.remember(profile, &file, Some(character), &result, new_lines, session);
+                    let stamped = gamelog::uploaded_result(&result)
+                        .then_some(server_parse)
+                        .flatten();
+                    self.remember(
+                        profile,
+                        &file,
+                        Some(character),
+                        &result,
+                        new_lines,
+                        session,
+                        stamped,
+                    );
                     sent += 1;
                 }
                 Err(error) => return self.stop(profile, now, error, sent),
             }
         }
-        WatchStatus {
-            last_scan: Some(now),
-            sent,
-            ..WatchStatus::new(WatchState::Watching)
-        }
+        let names: Vec<String> = files.iter().map(|file| file.name.clone()).collect();
+        self.annotate(
+            WatchStatus {
+                last_scan: Some(now),
+                sent,
+                ..WatchStatus::new(WatchState::Watching)
+            },
+            profile,
+            server_parse,
+            &names,
+        )
     }
 
     async fn owned_characters(
         &self,
         profile: Uuid,
         now: DateTime<Utc>,
-    ) -> Result<HashSet<String>, ModuleError> {
-        if let Some((names, fetched)) = self.inner.lock().expect("watcher").characters.get(&profile)
-        {
-            if now - *fetched < Duration::minutes(CHARACTERS_MAX_AGE_MINUTES) {
-                return Ok(names.clone());
+    ) -> Result<(HashSet<String>, Option<u32>), ModuleError> {
+        let cached = {
+            let inner = self.inner.lock().expect("watcher");
+            inner
+                .characters
+                .get(&profile)
+                .map(|(names, fetched)| (names.clone(), *fetched))
+        };
+        if let Some((names, fetched)) = cached {
+            if now - fetched < Duration::minutes(CHARACTERS_MAX_AGE_MINUTES) {
+                return Ok((names, self.stored_parse_version(profile)));
             }
         }
         let response = self
@@ -447,6 +513,7 @@ impl GamelogWatcher {
                 MODULE_ID,
                 ModuleMethod::Get,
                 "characters",
+                &[],
                 &ModuleBody::None,
             )
             .await?;
@@ -456,26 +523,67 @@ impl GamelogWatcher {
                 response.status
             ))));
         }
-        let names: HashSet<String> = response
-            .body
-            .get("characters")
-            .and_then(serde_json::Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(serde_json::Value::as_str)
-                    .filter(|name| !name.is_empty() && name.chars().count() <= 64)
-                    .take(500)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let (names, version) = characters_from_body(&response.body);
         self.inner
             .lock()
             .expect("watcher")
             .characters
             .insert(profile, (names.clone(), now));
-        Ok(names)
+        if let Some(version) = version {
+            self.store_parse_version(profile, version);
+        }
+        let version = version.or_else(|| self.stored_parse_version(profile));
+        Ok((names, version))
+    }
+
+    fn stored_parse_version(&self, profile: Uuid) -> Option<u32> {
+        self.inner
+            .lock()
+            .expect("watcher")
+            .state
+            .get(&profile)
+            .and_then(|logs| logs.parse_version)
+    }
+
+    fn store_parse_version(&self, profile: Uuid, version: u32) {
+        let snapshot = {
+            let mut inner = self.inner.lock().expect("watcher");
+            let logs = inner.state.entry(profile).or_default();
+            if logs.parse_version == Some(version) {
+                return;
+            }
+            logs.parse_version = Some(version);
+            inner.state.clone()
+        };
+        let _ = gamelog::save_state(&self.directory, &snapshot);
+    }
+
+    fn annotate(
+        &self,
+        mut status: WatchStatus,
+        profile: Uuid,
+        server_parse: Option<u32>,
+        names: &[String],
+    ) -> WatchStatus {
+        status.parse_version = server_parse;
+        status.parser_behind = {
+            let inner = self.inner.lock().expect("watcher");
+            inner
+                .state
+                .get(&profile)
+                .map(|logs| {
+                    names
+                        .iter()
+                        .filter(|name| {
+                            logs.files
+                                .get(name.as_str())
+                                .is_some_and(|record| gamelog::parser_behind(record, server_parse))
+                        })
+                        .count()
+                })
+                .unwrap_or(0)
+        };
+        status
     }
 
     fn stop(
@@ -542,6 +650,7 @@ impl GamelogWatcher {
         result: &str,
         new_lines: Option<u64>,
         session_path: Option<String>,
+        parse_version: Option<u32>,
     ) {
         let now = Utc::now();
         let snapshot = {
@@ -554,6 +663,7 @@ impl GamelogWatcher {
                     character: character.clone(),
                     result: result.to_string(),
                     at: now,
+                    parse_version,
                 },
             );
             // Skipped files the user never asked about stay out of the list.
@@ -573,11 +683,56 @@ impl GamelogWatcher {
     }
 }
 
+/// Character names plus `parse_version` from `GET characters`.
+/// A list of strings and no version (older servers) still works.
+pub fn characters_from_body(body: &serde_json::Value) -> (HashSet<String>, Option<u32>) {
+    let names = body
+        .get("characters")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .filter(|name| !name.is_empty() && name.chars().count() <= 64)
+                .take(500)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let version = body
+        .get("parse_version")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|value| (1..1_000_000).contains(value));
+    (names, version)
+}
+
 fn plain_code(code: &str) -> bool {
     (1..=32).contains(&code.len())
         && code
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::characters_from_body;
+    use serde_json::json;
+
+    #[test]
+    fn character_list_keeps_names_when_parse_version_is_absent() {
+        let (names, version) = characters_from_body(&json!({ "characters": ["Pilot One"] }));
+        assert!(names.contains("Pilot One"));
+        assert_eq!(version, None);
+        let (names, version) = characters_from_body(&json!({
+            "characters": ["Pilot One"],
+            "parse_version": 2
+        }));
+        assert!(names.contains("Pilot One"));
+        assert_eq!(version, Some(2));
+        let (_, version) = characters_from_body(&json!({ "parse_version": 0 }));
+        assert_eq!(version, None);
+    }
 }
 
 impl App {
