@@ -21,7 +21,8 @@ Profiles are `servers.json` in the app config directory: display name, origin, a
 | --- | --- |
 | `bridge/aa_desktop_bridge/auth.py` | Bearer-only check of django-oauth-toolkit access tokens. Unknown or expired tokens are 401. A live token missing the route scope is 403 `insufficient_scope`; a user missing the route's permissions is 403 `permission_denied`. Session cookies are ignored. |
 | `bridge/aa_desktop_bridge/api.py` | Builds the API once: `GET /api/desktop/v1/discovery`, `/me`, `/modules`, then each accepted module at `modules/<id>/`. |
-| `bridge/aa_desktop_bridge/modules.py` | `DesktopModule` and the checks a `desktop_module_hook` descriptor must pass before it is mounted. A refused module is not mounted at all. |
+| `bridge/aa_desktop_bridge/modules.py` | `DesktopModule` and the checks a `desktop_module_hook` descriptor must pass before it is mounted. `required_permissions` is a floor and may be empty. A refused module is not mounted at all. See [module-contract.md](module-contract.md). |
+| `bridge/aa_desktop_bridge/account.py` | `GET /me`: account, main character, linked characters, state, groups, permissions. |
 | `bridge/aa_desktop_bridge/management/commands/desktop_modules.py` | Lists mounted and skipped modules and unregistered module scopes; exits 1 on any problem. |
 | `bridge/aa_desktop_bridge/launcher.py` | Tier 0. Menu hooks whose `render(request)` is non-empty become links. The HTML is not returned. |
 | `bridge/aa_desktop_bridge/discovery.py` | Public document: API version, public client id, OIDC paths. `signature_enforced` is false. |

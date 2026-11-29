@@ -14,6 +14,10 @@ READ = "desktop.example.read"
 WRITE = "desktop.example.write"
 PERMISSIONS = ("auth.view_group",)
 
+BOARD_READ = "desktop.board.read"
+BOARD_WRITE = "desktop.board.write"
+BOARD_UPLOAD_PERMISSION = ("auth.view_group",)
+
 
 class ItemsOut(Schema):
     username: str
@@ -74,4 +78,42 @@ def raising_module():
     raise RuntimeError("this hook is broken")
 
 
-HOOKS = [example_module, unauthenticated_module, raising_module]
+board_router = Router()
+
+
+@board_router.get("leaderboard", auth=DesktopBearer([BOARD_READ]))
+def leaderboard(request):
+    """Read view. The module floor is empty, so any signed-in user may call it."""
+
+    return {"rows": ["alpha", "beta"]}
+
+
+@board_router.post(
+    "upload", auth=DesktopBearer([BOARD_WRITE], permissions=BOARD_UPLOAD_PERMISSION)
+)
+def upload(request):
+    return {"ok": True}
+
+
+def board_module():
+    """A module with no permission floor and one privileged route.
+
+    This is the shape used by a native read view (a leaderboard, a personal
+    stats page) that every signed-in user should see, while upload stays
+    behind an Alliance Auth permission.
+    """
+
+    return DesktopModule(
+        id="board",
+        name="Board",
+        version="1.0.0",
+        scopes={
+            BOARD_READ: "See the board.",
+            BOARD_WRITE: "Upload to the board.",
+        },
+        required_permissions=(),
+        router=board_router,
+    )
+
+
+HOOKS = [example_module, board_module, unauthenticated_module, raising_module]

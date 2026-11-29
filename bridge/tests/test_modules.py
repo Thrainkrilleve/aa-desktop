@@ -75,7 +75,6 @@ def test_a_good_descriptor_passes():
         ({"scopes": {"desktop.other.read": "Other."}}, "must be desktop.sample"),
         ({"scopes": {"desktop.samplex.read": "Prefix trick."}}, "must be desktop.sample"),
         ({"scopes": {"desktop.sample.read": ""}}, "description"),
-        ({"required_permissions": ()}, "at least one Alliance Auth permission"),
         ({"required_permissions": "auth.view_group"}, "tuple of permission names"),
         ({"required_permissions": ("view_group",)}, "app_label.codename"),
         ({"router": object()}, "ninja Router"),
@@ -112,6 +111,32 @@ def test_a_route_naming_another_scope_is_refused():
     bearer = DesktopBearer(["desktop.core"], permissions=("auth.view_group",))
     with pytest.raises(ModuleRefused, match="did not declare"):
         check_module(_module(router=_router(auth=bearer)))
+
+
+def test_an_empty_permission_floor_is_allowed():
+    bearer = DesktopBearer(["desktop.sample.read"])
+    module = _module(required_permissions=(), router=_router(auth=bearer))
+    assert check_module(module) is module
+
+
+def test_a_route_may_add_permissions_beyond_the_floor():
+    bearer = DesktopBearer(
+        ["desktop.sample.read"], permissions=("auth.view_group", "auth.add_group")
+    )
+    check_module(
+        _module(required_permissions=("auth.view_group",), router=_router(auth=bearer))
+    )
+
+
+def test_an_open_route_may_add_a_permission_of_its_own():
+    bearer = DesktopBearer(["desktop.sample.read"], permissions=("auth.view_group",))
+    check_module(_module(required_permissions=(), router=_router(auth=bearer)))
+
+
+def test_a_route_permission_must_be_a_real_permission_name():
+    bearer = DesktopBearer(["desktop.sample.read"], permissions=("not a permission",))
+    with pytest.raises(ModuleRefused, match="app_label.codename"):
+        check_module(_module(required_permissions=(), router=_router(auth=bearer)))
 
 
 def test_a_route_that_skips_the_module_permission_is_refused():
@@ -260,11 +285,17 @@ class TestRequests:
         body = client.get("/api/desktop/v1/discovery").json()
         assert body["modules"] == [
             {
+                "id": "board",
+                "name": "Board",
+                "version": "1.0.0",
+                "scopes": [example_module.BOARD_READ, example_module.BOARD_WRITE],
+            },
+            {
                 "id": "example",
                 "name": "Example",
                 "version": "1.0.0",
                 "scopes": [READ, example_module.WRITE],
-            }
+            },
         ]
         names = {scope["name"] for scope in body["scopes"]}
         assert {"desktop.core", READ, example_module.WRITE} <= names
@@ -275,49 +306,92 @@ class TestRequests:
             user, application, scope=f"desktop.core {READ}", token="example-modules-list"
         )
         body = client.get("/api/desktop/v1/modules", **_bearer(token.token)).json()
-        assert body["modules"] == [
+        ids = [module["id"] for module in body["modules"]]
+        assert ids == ["board", "example"]
+        example = next(module for module in body["modules"] if module["id"] == "example")
+        assert example["scopes"] == [
+            {"name": READ, "description": "See your example items.", "granted": True},
             {
-                "id": "example",
-                "name": "Example",
-                "version": "1.0.0",
-                "path": "modules/example/",
-                "scopes": [
-                    {"name": READ, "description": "See your example items.", "granted": True},
-                    {
-                        "name": example_module.WRITE,
-                        "description": "Add example items.",
-                        "granted": False,
-                    },
-                ],
-            }
+                "name": example_module.WRITE,
+                "description": "Add example items.",
+                "granted": False,
+            },
         ]
         me = client.get("/api/desktop/v1/me", **_bearer(token.token)).json()
-        assert me["modules_available"] == ["example"]
+        assert me["modules_available"] == ["board", "example"]
 
-    def test_a_user_without_the_permission_sees_no_module(
+    def test_a_user_without_the_module_permission_still_sees_an_open_module(
         self, client: Client, other_user, application
     ):
         token = issue_token(other_user, application, scope="desktop.core", token="example-other")
-        assert client.get("/api/desktop/v1/modules", **_bearer(token.token)).json()["modules"] == []
+        body = client.get("/api/desktop/v1/modules", **_bearer(token.token)).json()
+        assert [module["id"] for module in body["modules"]] == ["board"]
         me = client.get("/api/desktop/v1/me", **_bearer(token.token)).json()
-        assert me["modules_available"] == []
+        assert me["modules_available"] == ["board"]
 
-    def test_a_permission_granted_later_shows_the_module(
+    def test_a_permission_granted_later_shows_the_gated_module(
         self, client: Client, other_user, application
     ):
         other_user.user_permissions.add(Permission.objects.get(codename="view_group"))
         token = issue_token(other_user, application, scope="desktop.core", token="example-later")
         me = client.get("/api/desktop/v1/me", **_bearer(token.token)).json()
-        assert me["modules_available"] == ["example"]
+        assert me["modules_available"] == ["board", "example"]
+
+    def test_an_open_module_read_route_and_a_privileged_route(self, client, other_user, user, application):
+        reader = issue_token(
+            other_user,
+            application,
+            scope=f"desktop.core {example_module.BOARD_READ} {example_module.BOARD_WRITE}",
+            token="example-board-reader",
+        )
+        listed = client.get("/api/desktop/v1/modules", **_bearer(reader.token)).json()
+        assert "board" in [module["id"] for module in listed["modules"]]
+        read = client.get("/api/desktop/v1/modules/board/leaderboard", **_bearer(reader.token))
+        assert read.status_code == 200
+        assert read.json() == {"rows": ["alpha", "beta"]}
+        denied = client.post("/api/desktop/v1/modules/board/upload", **_bearer(reader.token))
+        assert denied.status_code == 403
+        assert denied.json()["detail"] == "permission_denied"
+
+        holder = issue_token(
+            user,
+            application,
+            scope=f"desktop.core {example_module.BOARD_READ} {example_module.BOARD_WRITE}",
+            token="example-board-holder",
+        )
+        assert (
+            client.get(
+                "/api/desktop/v1/modules/board/leaderboard", **_bearer(holder.token)
+            ).status_code
+            == 200
+        )
+        uploaded = client.post("/api/desktop/v1/modules/board/upload", **_bearer(holder.token))
+        assert uploaded.status_code == 200
+        assert uploaded.json() == {"ok": True}
+
+    def test_an_open_route_still_rejects_a_session_and_a_missing_scope(
+        self, client, other_user, application
+    ):
+        client.force_login(other_user)
+        assert client.get("/api/desktop/v1/modules/board/leaderboard").status_code == 401
+        token = issue_token(
+            other_user, application, scope="desktop.core", token="example-board-no-scope"
+        )
+        response = client.get(
+            "/api/desktop/v1/modules/board/leaderboard", **_bearer(token.token)
+        )
+        assert response.status_code == 403
+        assert response.json()["detail"] == "insufficient_scope"
 
     def test_desktop_modules_command_reports_problems(self):
         out = StringIO()
         with pytest.raises(CommandError, match="problem"):
             call_command("desktop_modules", stdout=out)
         text = out.getvalue()
+        assert "mounted  board 1.0.0 at modules/board/ (requires any signed-in user)" in text
         assert "mounted  example 1.0.0 at modules/example/" in text
         assert f"scope {READ}\n" in text
         assert f"scope {example_module.WRITE}: not in OAUTH2_PROVIDER" in text
         assert "skipped  tests.example_module.unauthenticated_module" in text
         assert "skipped  tests.example_module.raising_module: the hook raised an exception" in text
-        assert [module.id for module in get_registry().mounted] == ["example"]
+        assert [module.id for module in get_registry().mounted] == ["board", "example"]

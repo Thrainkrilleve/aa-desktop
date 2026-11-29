@@ -24,10 +24,13 @@ class Command(BaseCommand):
             self.stdout.write("No desktop modules are registered.")
 
         for module in registry.mounted:
-            permissions = ", ".join(module.required_permissions)
+            if module.required_permissions:
+                requires = ", ".join(module.required_permissions)
+            else:
+                requires = "any signed-in user"
             self.stdout.write(
                 f"mounted  {module.id} {module.version} at modules/{module.id}/ "
-                f"(requires {permissions})"
+                f"(requires {requires})"
             )
             for scope in sorted(module.scopes):
                 if scope in registered:
