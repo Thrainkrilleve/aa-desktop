@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 *.egg-info/
+bridge/dist/
 .mypy_cache/
 
 # Node / frontend

@@ -32,3 +32,7 @@ python manage.py desktop_modules
 ```
 
 It prints each mounted module and its scopes, each skipped module with the reason, and any module scope that is missing from `OAUTH2_PROVIDER["SCOPES"]`. It exits 1 if anything is wrong, so an image build can stop on it.
+
+## Publishing
+
+The package is published to PyPI from a `bridge-v<version>` tag. The workflow and the one-time Trusted Publisher settings are in [docs/pypi.md](../docs/pypi.md).
