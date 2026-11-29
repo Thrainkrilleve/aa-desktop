@@ -78,6 +78,7 @@ def test_valid_token_returns_the_account(client: Client, core_token):
     assert "auth.view_group" in body["permissions"]
     assert "desktop.core" in body["scopes"]
     assert body["main_character"] is None
+    assert body["characters"] == []
     assert body["state"] is None
     # Which modules are available is covered in test_modules.py.
     assert isinstance(body["modules_available"], list)

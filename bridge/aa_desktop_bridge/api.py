@@ -63,10 +63,23 @@ class CharacterOut(Schema):
     alliance_name: str | None
 
 
+class LinkedCharacterOut(Schema):
+    character_id: int
+    character_name: str
+    corporation_id: int | None
+    corporation_name: str | None
+    corporation_ticker: str | None
+    alliance_id: int | None
+    alliance_name: str | None
+    alliance_ticker: str | None
+    is_main: bool
+
+
 class MeOut(Schema):
     user_id: int
     username: str
     main_character: CharacterOut | None
+    characters: list[LinkedCharacterOut]
     state: str | None
     groups: list[str]
     permissions: list[str]

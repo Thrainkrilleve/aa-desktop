@@ -54,6 +54,8 @@ OAUTH2_PROVIDER = {
         "desktop.notifications": "Notifications",
         # desktop.example.write is left out on purpose: desktop_modules reports it.
         "desktop.example.read": "Example items",
+        "desktop.board.read": "See the board",
+        "desktop.board.write": "Upload to the board",
     },
 }
 

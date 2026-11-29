@@ -35,10 +35,15 @@ is mounted whole or not at all. The rules:
   claim the same id are both skipped.
 * Every scope is ``desktop.<id>`` or ``desktop.<id>.<name>``, so a module can
   neither claim ``desktop.core`` nor another module's scopes.
-* At least one Alliance Auth permission is required.
+* ``required_permissions`` is the floor for the whole module. It may be empty.
+  An empty floor means any active signed-in user is offered the module and may
+  call routes that do not add permissions of their own. A non-empty floor is
+  still required on every route, and a user without all of those permissions
+  is not offered the module.
 * Every route authenticates with :class:`DesktopBearer` only (no session or
-  other auth beside it), names only the module's own scopes, and requires all
-  of the module's ``required_permissions``.
+  other auth beside it) and names only the module's own scopes. A route must
+  require every permission in the floor and may require more (an upload or
+  admin route, for example). The extra names are enforced on that route only.
 * The router is flat (no nested routers), and route paths do not start with
   the names the bridge keeps for itself under a module (``package``,
   ``openapi.json``).
@@ -168,8 +173,8 @@ def _check_permissions(module: DesktopModule) -> set[str]:
     permissions = module.required_permissions
     if isinstance(permissions, str) or not isinstance(permissions, (tuple, list)):
         raise ModuleRefused("required_permissions must be a tuple of permission names")
-    if not permissions:
-        raise ModuleRefused("a module must require at least one Alliance Auth permission")
+    # An empty tuple is the open floor: any active signed-in user. Routes may
+    # still name extra permissions of their own.
     for permission in permissions:
         if not isinstance(permission, str) or not _PERMISSION_RE.fullmatch(permission):
             raise ModuleRefused(f"permission {permission!r} must look like app_label.codename")
@@ -211,10 +216,16 @@ def _check_auth(path: str, auth: object, scopes: set[str], permissions: set[str]
             raise ModuleRefused(f"route {path!r} must authenticate with DesktopBearer only")
         if not set(callback.scopes) <= scopes:
             raise ModuleRefused(f"route {path!r} names a scope the module did not declare")
-        if not permissions <= set(callback.permissions):
+        route_permissions = set(callback.permissions)
+        if not permissions <= route_permissions:
             raise ModuleRefused(
                 f"route {path!r} must require all of the module's required_permissions"
             )
+        for extra in route_permissions - permissions:
+            if not _PERMISSION_RE.fullmatch(extra):
+                raise ModuleRefused(
+                    f"route {path!r} permission {extra!r} must look like app_label.codename"
+                )
 
 
 def _plain_text(value: object, limit: int) -> bool:
