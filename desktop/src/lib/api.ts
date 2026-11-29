@@ -138,9 +138,12 @@ export type UpdateView = {
   enabled: boolean;
   available: string | null;
   notes: string | null;
+  status: string | null;
   checkedAt: number | null;
   error: string | null;
   installing: boolean;
+  downloaded: number;
+  downloadTotal: number | null;
 };
 
 type CommandError = { message: string };

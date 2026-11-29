@@ -1,8 +1,12 @@
 name: Release
 
-# Pushing a tag "v<version>" (matching desktop/src-tauri/tauri.conf.json)
-# builds the installers, signs the update files, and publishes them with
-# latest.json to the public releases repository. Setup: docs/release.md.
+# Pushing a tag "v<version>" (matching desktop/src-tauri/tauri.conf.json,
+# desktop/src-tauri/Cargo.toml, and desktop/package.json) builds the
+# installers, signs the updater artifacts, and publishes them with
+# latest.json on this repository's GitHub Releases. The app downloads
+# https://github.com/Thrainkrilleve/aa-desktop/releases/latest/download/latest.json
+# Setup: docs/releasing.md. The bridge package is published separately by
+# publish.yml on bridge-v* tags.
 #
 # Both jobs run in the "release" environment. Protect it with a required
 # reviewer, so nothing is signed or published until the owner approves the
@@ -44,19 +48,29 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the tag matches the app version
         run: |
-          VERSION=$(python3 -c "import json; print(json.load(open('desktop/src-tauri/tauri.conf.json'))['version'])")
-          if [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match tauri.conf.json version ${VERSION} (expected v${VERSION})."
-            exit 1
-          fi
+          python3 - <<'PY'
+          import json, os, tomllib
+          conf = json.load(open("desktop/src-tauri/tauri.conf.json"))
+          cargo = tomllib.load(open("desktop/src-tauri/Cargo.toml", "rb"))
+          package = json.load(open("desktop/package.json"))
+          version = conf["version"]
+          if cargo["package"]["version"] != version or package["version"] != version:
+              raise SystemExit("tauri.conf.json, Cargo.toml, and package.json versions differ")
+          expected = f"v{version}"
+          if os.environ["GITHUB_REF_NAME"] != expected:
+              raise SystemExit(f"tag {os.environ['GITHUB_REF_NAME']} does not match version {version} (expected {expected})")
+          endpoint = "https://github.com/Thrainkrilleve/aa-desktop/releases/latest/download/latest.json"
+          if conf["plugins"]["updater"]["endpoints"] != [endpoint]:
+              raise SystemExit("updater endpoint is not this repository's latest.json")
+          if conf["bundle"]["createUpdaterArtifacts"] is not True:
+              raise SystemExit("createUpdaterArtifacts must be true")
+          PY
       - name: Check the release settings are present
         env:
-          UPDATE_URL: ${{ vars.AA_DESKTOP_UPDATE_URL }}
           PUBKEY: ${{ vars.AA_DESKTOP_UPDATER_PUBKEY }}
           HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
-          case "$UPDATE_URL" in https://*) ;; *) echo "::error::Set the AA_DESKTOP_UPDATE_URL variable (https) on the release environment."; exit 1;; esac
-          [ -n "$PUBKEY" ] || { echo "::error::Set the AA_DESKTOP_UPDATER_PUBKEY variable on the release environment."; exit 1; }
+          case "$PUBKEY" in *RW*) ;; *) echo "::error::Set AA_DESKTOP_UPDATER_PUBKEY on the release environment to the minisign public key."; exit 1;; esac
           [ "$HAS_KEY" = "true" ] || { echo "::error::Set the TAURI_SIGNING_PRIVATE_KEY secret on the release environment."; exit 1; }
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
@@ -111,10 +125,12 @@ jobs:
           retention-days: 7
 
   publish:
-    name: Publish to the releases repository
+    name: Publish the GitHub Release
     needs: build
     environment: release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -133,20 +149,16 @@ jobs:
           git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.txt
           [ -s notes.txt ] || echo "AA Desktop ${GITHUB_REF_NAME#v}" > notes.txt
       - name: Collect files and write latest.json
-        env:
-          RELEASES_REPO: ${{ vars.AA_DESKTOP_RELEASES_REPO }}
         run: |
           python3 scripts/make_latest_json.py \
             --version "${GITHUB_REF_NAME#v}" --tag "$GITHUB_REF_NAME" \
-            --repo "$RELEASES_REPO" --notes-file notes.txt \
+            --repo "$GITHUB_REPOSITORY" --notes-file notes.txt \
             --input bundles --output release
           (cd release && sha256sum * > SHA256SUMS)
       - name: Publish
         env:
-          GH_TOKEN: ${{ secrets.AA_DESKTOP_RELEASES_TOKEN }}
-          RELEASES_REPO: ${{ vars.AA_DESKTOP_RELEASES_REPO }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" release/* \
-            --repo "$RELEASES_REPO" \
             --title "AA Desktop ${GITHUB_REF_NAME#v}" \
             --notes-file notes.txt

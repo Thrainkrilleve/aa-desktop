@@ -1,6 +1,6 @@
 # Releasing AA Desktop
 
-A release is a version tag. `.github/workflows/release.yml` builds the installers on Windows, Linux and macOS, signs the update files, and publishes them with `latest.json` to a **public releases repository**. The source stays in this private repository; only installers and the manifest are public.
+A release is a `v*` tag. `.github/workflows/release.yml` builds the installers on Windows, Linux and macOS, signs the update files, and publishes them with `latest.json` on this repository's GitHub Releases. The short setup is [releasing.md](releasing.md). The bridge package is published separately by `publish.yml` on `bridge-v*` tags.
 
 Installed copies check `latest.json` shortly after start and every six hours. When a newer version is listed, the app shows it with its notes. It installs only after the user clicks **Install and restart**, and only if the download's signature matches a public key compiled into the app. Older versions are never installed over newer ones.
 
@@ -23,17 +23,7 @@ For rotation, generate a second key (`aa-desktop-updates-2.key`) now or later. T
 1. Ship a release that has the new public key as `AA_DESKTOP_UPDATER_PUBKEY_NEXT`, still signed with the old key.
 2. Once most installs have it, sign with the new key, and make it `AA_DESKTOP_UPDATER_PUBKEY`.
 
-### 2. The public releases repository
-
-Create an empty **public** repository, for example `aa-desktop-releases`, under the same account. It only ever holds GitHub Releases.
-
-Create a fine-grained personal access token:
-- Repository access: **only** that releases repository.
-- Permissions: Contents → Read and write.
-
-Nothing else. Give it an expiry and put a reminder in your calendar.
-
-### 3. The `release` environment in this repository
+### 2. The `release` environment in this repository
 
 Settings → Environments → New environment `release`:
 
@@ -41,20 +31,17 @@ Settings → Environments → New environment `release`:
 - **Deployment branches and tags:** "Selected", with the tag pattern `v*`.
 - **Secrets:**
   - `TAURI_SIGNING_PRIVATE_KEY`: the contents of `aa-desktop-updates-1.key`.
-  - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password.
-  - `AA_DESKTOP_RELEASES_TOKEN`: the token from step 2.
+  - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: its password, when the key has one.
 - **Variables:**
-  - `AA_DESKTOP_UPDATER_PUBKEY`: the contents of `aa-desktop-updates-1.key.pub`.
+  - `AA_DESKTOP_UPDATER_PUBKEY`: the contents of `aa-desktop-updates-1.key.pub`, when that public key is not already in `tauri.conf.json`.
   - `AA_DESKTOP_UPDATER_PUBKEY_NEXT`: optional, the next key's `.pub`.
-  - `AA_DESKTOP_RELEASES_REPO`: `OWNER/aa-desktop-releases`.
-  - `AA_DESKTOP_UPDATE_URL`: `https://github.com/OWNER/aa-desktop-releases/releases/latest/download/latest.json`.
   - `WINDOWS_SIGN_COMMAND`: leave unset for now (see Code signing).
 
-Builds made anywhere else (local, normal CI) have no update URL or key compiled in, so they never update themselves; the app says so.
+The update manifest is always `https://github.com/Thrainkrilleve/aa-desktop/releases/latest/download/latest.json`. Builds made anywhere else (local, normal CI) have no public key compiled in, so they never update themselves.
 
 ## Making a release
 
-1. Set the version in `desktop/src-tauri/tauri.conf.json` (and, to keep them in step, `desktop/package.json` and the two `Cargo.toml` files). Merge that to `main`.
+1. Set the version in `desktop/src-tauri/tauri.conf.json`, `desktop/src-tauri/Cargo.toml`, and `desktop/package.json`, and refresh the lockfiles. Merge that to `main`.
 2. Tag it with the release notes as the tag message:
 
    ```bash
@@ -70,7 +57,7 @@ Builds made anywhere else (local, normal CI) have no update URL or key compiled 
 
    It checks that the tag matches the version, then publishes the release with `latest.json` and `SHA256SUMS`.
 
-Pilots download the Windows installer from the releases repository the first time; later versions arrive through the app.
+Pilots download the Windows installer from this repository's Releases the first time; later versions arrive through the app.
 
 ## Code signing (Windows)
 
@@ -82,7 +69,7 @@ To add Authenticode later, set `WINDOWS_SIGN_COMMAND` on the `release` environme
 
 | Check | Where |
 | --- | --- |
-| Manifest over https only | `desktop/src-tauri/src/updates.rs` (`AA_DESKTOP_UPDATE_URL` must be https) |
+| Manifest over https only | `desktop/src-tauri/src/updates.rs` (the GitHub Releases URL is https, and `http` is refused) |
 | Signature against the current key, then the next key | `updates.rs`, `install` |
 | No downgrades | updater plugin default (`allowDowngrades` false) |
 | Install only after the user clicks | shell banner; `update_install` is the only install path |
