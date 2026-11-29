@@ -1,0 +1,59 @@
+name: Publish bridge
+
+# Pushing a tag "bridge-v<version>" (the version in bridge/pyproject.toml)
+# tests the bridge, builds the sdist and wheel, and publishes them to PyPI
+# with Trusted Publishing. There is no PyPI token. Setup: docs/pypi.md.
+#
+# The job uses the "pypi" environment. Protect it with a required reviewer
+# if a publish should wait for approval. A manual run builds and checks
+# only, unless dry run is turned off.
+
+on:
+  push:
+    tags: ["bridge-v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and check the package without uploading to PyPI"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-bridge
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the tag matches the package version
+        if: github.event_name == 'push'
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('bridge/pyproject.toml','rb'))['project']['version'])")
+          if [ "${GITHUB_REF_NAME}" != "bridge-v${VERSION}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match bridge/pyproject.toml version ${VERSION} (expected bridge-v${VERSION})."
+            exit 1
+          fi
+      - name: Test, build, and check the package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "./bridge[dev]" build twine
+          pytest bridge
+          python -m build bridge
+          twine check bridge/dist/*
+      - name: Publish to PyPI
+        if: github.event_name == 'push' || inputs.dry_run == false
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: bridge/dist/

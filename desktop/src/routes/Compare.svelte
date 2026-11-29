@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { PilotstatsReply } from "../lib/api";
+  import { formatCompareValue, formatCount, formatIsk } from "../lib/numbers";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
   import Gate from "./Gate.svelte";
 
@@ -27,7 +28,7 @@
         {#each rows(body.sessions) as session (text(session.id))}
           <li>
             <span>{characterName(session.character) || `Session ${text(session.id)}`}</span>
-            <span class="muted">{text(session.damage_out)} damage · {text(session.isk_per_hour) || "—"} ISK/h</span>
+            <span class="muted">{formatCount(session.damage_out)} damage · {formatIsk(session.isk_per_hour, "ISK/h") || "—"}</span>
           </li>
         {/each}
       </ul>
@@ -35,7 +36,7 @@
         {#each rows(body.rows) as row (`${text(row.label)}-${text(row.group)}`)}
           <li>
             <span>{text(row.label)}</span>
-            <span class="muted">{Array.isArray(row.values) ? row.values.map((value) => text(value) || "—").join(" · ") : ""}</span>
+            <span class="muted">{Array.isArray(row.values) ? row.values.map((value) => formatCompareValue(row.kind, value)).join(" · ") : ""}</span>
           </li>
         {/each}
       </ul>

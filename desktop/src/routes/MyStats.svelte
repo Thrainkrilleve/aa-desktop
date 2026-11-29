@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { PilotstatsReply } from "../lib/api";
+  import { formatCount, formatIsk, formatPercent } from "../lib/numbers";
   import { loadCall, record, rows, text } from "../lib/pilotstats";
   import Gate from "./Gate.svelte";
 
@@ -34,10 +35,19 @@
   <h2>My Stats</h2>
   <Gate {reply} {loading} {onapprove}>
     {#if body}
-      <div class="tiles">
-        <div class="tile"><span class="muted">This week damage</span>{text(record(body.this_week)?.damage_out) || "0"}</div>
-        <div class="tile"><span class="muted">Last week damage</span>{text(record(body.last_week)?.damage_out) || "0"}</div>
-        <div class="tile"><span class="muted">Wallet</span>{body.wallet_connected === true ? "Connected" : "Not connected"}</div>
+      <div class="stat-tiles">
+        <div class="stat-tile">
+          <span class="stat-label">This week damage</span>
+          <span class="stat-value">{formatCount(record(body.this_week)?.damage_out) || "0"}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Last week damage</span>
+          <span class="stat-value">{formatCount(record(body.last_week)?.damage_out) || "0"}</span>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Wallet</span>
+          <span class="stat-value">{body.wallet_connected === true ? "Connected" : "Not connected"}</span>
+        </div>
       </div>
       <h3>12 weeks</h3>
       {#if weeks.length === 0}
@@ -47,7 +57,7 @@
           {#each weeks as week (text(week.week))}
             <li>
               <span>{text(week.week)}</span>
-              <span class="muted">{text(week.sessions)} sessions · {text(week.damage_out)} damage · {text(week.isk_per_hour) || "—"} ISK/h</span>
+              <span class="muted">{formatCount(week.sessions)} sessions · {formatCount(week.damage_out)} damage · {formatIsk(week.isk_per_hour, "ISK/h") || "—"}</span>
             </li>
           {/each}
         </ul>
@@ -64,7 +74,7 @@
           {#each weapons as weapon (`${text(weapon.weapon)}-${text(weapon.damage)}`)}
             <li>
               <span>{text(weapon.weapon) || "Weapon"}</span>
-              <span class="muted">{text(weapon.damage)} · {text(weapon.share)}%</span>
+              <span class="muted">{formatCount(weapon.damage)} · {formatPercent(weapon.share) || "—"}%</span>
             </li>
           {/each}
         </ul>

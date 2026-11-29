@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, type PilotstatsReply } from "../lib/api";
+  import { formatIsk } from "../lib/numbers";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
   import Gate from "./Gate.svelte";
 
@@ -78,7 +79,7 @@
           {#each rows(body.killmails) as kill (`${text(kill.killmail_id)}-${text(kill.is_victim)}`)}
             <li>
               <span>{characterName(kill.character) || "Pilot"}{kill.is_victim === true ? " · loss" : ""}</span>
-              <span class="muted">{text(kill.victim_ship)} · {text(kill.total_value)}</span>
+              <span class="muted">{text(kill.victim_ship)} · {formatIsk(kill.total_value) || "—"}</span>
             </li>
           {/each}
         </ul>

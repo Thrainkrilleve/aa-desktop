@@ -123,6 +123,7 @@ jobs:
         working-directory: desktop
         run: |
           npm ci --ignore-scripts
+          npm test
           npm run build
           python ../scripts/check_dist.py dist/index.html
       - name: Core tests

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import type { PilotstatsReply } from "../lib/api";
+  import { formatLeaderboardValue } from "../lib/numbers";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
   import Gate from "./Gate.svelte";
 
@@ -51,7 +52,7 @@
 
   function linesFor(row: Record<string, unknown>): string[] {
     const lines = sorts.map(([key, label]) => {
-      const value = text(row[key]);
+      const value = formatLeaderboardValue(key, row[key]);
       return value ? `${label}: ${value}` : "";
     }).filter((line) => line.length > 0);
     const corp = characterName(row.character);
@@ -116,7 +117,7 @@
         {#each grouped as row (`${text(row.key)}-${text(row.label)}`)}
           <li>
             <button class="linkish" onclick={() => openRow(row)}>{text(row.label) || "Unknown"}</button>
-            <span class="muted">{text(row.pilot_count)} pilots · {text(row[sort]) || text(row.damage_out)}</span>
+            <span class="muted">{text(row.pilot_count)} pilots · {formatLeaderboardValue(sort, row[sort]) || formatLeaderboardValue("damage_out", row.damage_out)}</span>
           </li>
         {/each}
       </ul>
@@ -127,7 +128,7 @@
             <button class="linkish" onclick={() => openRow(row)}>
               {text(row.label) || "Pilot"}{row.yours === true ? " · you" : ""}
             </button>
-            <span class="muted">{text(row[sort]) || text(row.damage_out)}</span>
+            <span class="muted">{formatLeaderboardValue(sort, row[sort]) || formatLeaderboardValue("damage_out", row.damage_out)}</span>
           </li>
         {/each}
       </ul>
