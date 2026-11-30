@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
+  import { beep } from "./lib/beep";
   import {
     api,
     type LauncherLink,
@@ -10,6 +12,12 @@
     type ServerPreview,
     type ServerView,
     type SessionView,
+    type AlertRules,
+    type IntelAlert,
+    type IntelAlt,
+    type IntelHealth,
+    type IntelSnapshot,
+    type TickerRow,
     type UpdateView,
     type WatchView,
   } from "./lib/api";
@@ -25,7 +33,10 @@
   import LogUploader from "./routes/LogUploader.svelte";
   import MyStats from "./routes/MyStats.svelte";
   import Privacy from "./routes/Privacy.svelte";
+  import IntelMap from "./routes/IntelMap.svelte";
+  import LocalScan from "./routes/LocalScan.svelte";
   import Servers from "./routes/Servers.svelte";
+  import Timers from "./routes/Timers.svelte";
   import SessionDetail from "./routes/SessionDetail.svelte";
   import Uploads from "./routes/Uploads.svelte";
   import Inspector, { type Selection } from "./shell/Inspector.svelte";
@@ -48,6 +59,12 @@
   let confirmRemove = $state(false);
   let diagnostics = $state("");
   let update = $state<UpdateView | null>(null);
+  let intelAlts = $state<IntelAlt[]>([]);
+  let ticker = $state<TickerRow[]>([]);
+  let intelRules = $state<AlertRules | null>(null);
+  let intelHealth = $state<IntelHealth | null>(null);
+  let alertText = $state("");
+  let unlistens: Array<() => void> = [];
   let watch = $state<WatchView | null>(null);
   let route = $state<Route>("dashboard");
   let sessionFocus = $state(0);
@@ -165,8 +182,69 @@
         fail(caught);
       }
     })();
-    return () => media.removeEventListener("change", applyWidth);
+    void api.intelSnapshot().then(applyIntel).catch(() => {});
+    void Promise.all([
+      listen<IntelHealth>("intel-health", (event) => {
+        intelHealth = event.payload;
+      }),
+      listen<IntelAlt[]>("intel-alts", (event) => {
+        intelAlts = event.payload;
+      }),
+      listen<TickerRow[]>("intel-ticker", (event) => {
+        ticker = event.payload;
+      }),
+      listen<IntelAlert>("intel-alert", (event) => {
+        alertText = `${event.payload.jumps}j ${event.payload.system} · ${event.payload.detail}`;
+        if (event.payload.sound) {
+          beep();
+        }
+      }),
+    ]).then((stops) => {
+      unlistens = stops;
+    });
+    return () => {
+      media.removeEventListener("change", applyWidth);
+      for (const stop of unlistens) {
+        stop();
+      }
+    };
   });
+
+  function applyIntel(snapshot: IntelSnapshot) {
+    intelHealth = snapshot.health;
+    intelAlts = snapshot.alts;
+    ticker = snapshot.ticker;
+    intelRules = snapshot.rules;
+  }
+
+  async function saveRules(next: AlertRules) {
+    try {
+      applyIntel(await api.intelSetRules(next));
+    } catch (caught) {
+      fail(caught);
+    }
+  }
+
+  async function testAlert() {
+    error = "";
+    try {
+      const alert = await api.intelTestAlert();
+      alertText = `${alert.jumps}j ${alert.system} · ${alert.detail}`;
+      if (alert.sound) {
+        beep();
+      }
+    } catch (caught) {
+      fail(caught);
+    }
+  }
+
+  async function chooseLogs() {
+    try {
+      applyIntel(await api.intelChooseFolder());
+    } catch (caught) {
+      fail(caught);
+    }
+  }
 
   onDestroy(() => {
     if (updateTimer) {
@@ -442,6 +520,7 @@
     {links}
     {modules}
     {watching}
+    alts={intelAlts}
     updateReady={Boolean(update?.available)}
     onnavigate={(next) => {
       route = next;
@@ -496,6 +575,9 @@
         {/if}
       </div>
     {/if}
+    {#if alertText}
+      <div class="banner">{alertText}</div>
+    {/if}
     {#if route === "dashboard"}
       <Dashboard
         {session}
@@ -530,6 +612,12 @@
       {#key compareIds.join("-")}
         <Compare ids={compareIds} onapprove={approveRead} />
       {/key}
+    {:else if route === "intel"}
+      <IntelMap alts={intelAlts} {ticker} rules={intelRules} onrules={saveRules} />
+    {:else if route === "local"}
+      <LocalScan alts={intelAlts} />
+    {:else if route === "timers"}
+      <Timers />
     {:else if route === "uploader"}
       {#key active?.id ?? "none"}
         <LogUploader module={pilotstats} signedIn={session?.signedIn ?? false} onselect={chooseUpload} />
@@ -578,6 +666,8 @@
         oncheckupdate={checkUpdate}
         oninstallupdate={installUpdate}
         ondiagnostics={copyDiagnostics}
+        ontestalert={testAlert}
+        onchooselogs={chooseLogs}
         onshowadd={() => {
           showAdd = true;
           preview = null;
@@ -598,6 +688,7 @@
       route = "uploader";
     }}
     ontoggle={toggleWatch}
+    intel={intelHealth}
     onresync={resync}
     onsettings={() => {
       route = "settings";

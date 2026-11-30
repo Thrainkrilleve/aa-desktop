@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-map"
+description = "Enables the intel_map command without any pre-configured scope."
+commands.allow = ["intel_map"]
+
+[[permission]]
+identifier = "deny-intel-map"
+description = "Denies the intel_map command without any pre-configured scope."
+commands.deny = ["intel_map"]

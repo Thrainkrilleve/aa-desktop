@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { LauncherLink, ModuleView, ServerView, SessionView, WatchView } from "../lib/api";
+  import type { IntelAlt, LauncherLink, ModuleView, ServerView, SessionView, WatchView } from "../lib/api";
+  import { api } from "../lib/api";
   import { routeTitle, type Route } from "../lib/routes";
 
   let {
@@ -9,6 +10,7 @@
     links,
     modules,
     watching,
+    alts = [],
     updateReady = false,
     onnavigate,
     onadmin,
@@ -21,6 +23,7 @@
     links: LauncherLink[];
     modules: ModuleView[];
     watching: boolean;
+    alts?: IntelAlt[];
     updateReady?: boolean;
     onnavigate: (route: Route) => void;
     onadmin: () => void;
@@ -29,6 +32,7 @@
   } = $props();
 
   const hasPilot = $derived(modules.some((module) => module.id === "pilotstats"));
+  let portraits = $state<Record<string, string>>({});
   const canAdmin = $derived(Boolean(session?.signedIn && (session.isStaff || session.isSuperuser)));
 
   const webOnly = $derived(
@@ -54,6 +58,20 @@
   function itemClass(id: Route): string {
     return current(id) ? "nav-item current" : "nav-item";
   }
+
+  $effect(() => {
+    for (const alt of alts) {
+      const id = alt.characterId;
+      if (!id || portraits[alt.name]) {
+        continue;
+      }
+      void api.intelPortrait(id).then((picture) => {
+        if (picture) {
+          portraits = { ...portraits, [alt.name]: picture };
+        }
+      }).catch(() => {});
+    }
+  });
 </script>
 
 <nav class="module-rail" aria-label="Sections">
@@ -81,9 +99,18 @@
     {/if}
   </header>
 
-  <p class="section-label">Home</p>
+  <p class="section-label">Command</p>
   <button class={itemClass("dashboard")} aria-current={current("dashboard")} onclick={() => onnavigate("dashboard")}>
-    {routeTitle("dashboard")}
+    Overview
+  </button>
+  <button class={itemClass("intel")} aria-current={current("intel")} onclick={() => onnavigate("intel")}>
+    Intel & Map
+  </button>
+  <button class={itemClass("local")} aria-current={current("local")} onclick={() => onnavigate("local")}>
+    Local & D-Scan
+  </button>
+  <button class={itemClass("timers")} aria-current={current("timers")} onclick={() => onnavigate("timers")}>
+    Timers
   </button>
 
   {#if hasPilot}
@@ -136,6 +163,28 @@
     {/each}
     <p class="web-note">These open in your browser. They are not embedded here.</p>
   {/if}
+
+  <div class="online-alts">
+    <p class="section-label">Online Alts</p>
+    {#if alts.length === 0}
+      <p class="web-note">No alts in local yet.</p>
+    {:else}
+      {#each alts as alt (alt.name)}
+        <div class="alt">
+          {#if alt.characterId && portraits[alt.name]}
+            <img class="portrait" src={portraits[alt.name]} alt="" width="28" height="28" />
+          {:else}
+            <span class="portrait empty"></span>
+          {/if}
+          <span>
+            <span class="alt-name">{alt.name}</span>
+            <span class="web-note">{alt.systemName || "unknown"}{alt.ship ? ` · ${alt.ship}` : ""}</span>
+          </span>
+          <span class="jump-badge" class:safe={alt.safe}>{alt.safe ? "Safe" : `${alt.jumps}j`}</span>
+        </div>
+      {/each}
+    {/if}
+  </div>
 
   <div class="rail-foot">
     {#if canAdmin}

@@ -216,4 +216,77 @@ export const api = {
   updateStatus: () => call<UpdateView>("update_status"),
   updateCheck: () => call<UpdateView>("update_check"),
   updateInstall: () => call<void>("update_install"),
+  intelSnapshot: () => call<IntelSnapshot>("intel_snapshot"),
+  intelMap: () => call<MapChart>("intel_map"),
+  intelSetRules: (rules: AlertRules) => call<IntelSnapshot>("intel_set_rules", { rules }),
+  intelChooseFolder: () => call<IntelSnapshot>("intel_choose_folder"),
+  intelTestAlert: () => call<IntelAlert>("intel_test_alert"),
+  intelPortrait: (characterId: number) => call<string | null>("intel_portrait", { characterId }),
+};
+
+export type IntelHealth = {
+  state: string;
+  channels: number;
+  alts: number;
+  lastEvent: number | null;
+  detail: string;
+};
+
+export type IntelAlt = {
+  name: string;
+  characterId: number | null;
+  systemId: number | null;
+  systemName: string;
+  ship: string | null;
+  jumps: number | null;
+  safe: boolean;
+};
+
+export type TickerRow = {
+  jumps: number | null;
+  system: string;
+  detail: string;
+  at: number;
+  clear: boolean;
+};
+
+export type AlertRules = {
+  maxJumps: number;
+  pinnedSystemId: number | null;
+  capitals: boolean;
+  cyno: boolean;
+  sound: boolean;
+  notify: boolean;
+};
+
+export type IntelSnapshot = {
+  health: IntelHealth;
+  alts: IntelAlt[];
+  ticker: TickerRow[];
+  rules: AlertRules;
+  folder: string | null;
+};
+
+export type MapPoint = {
+  id: number;
+  name: string;
+  region: string;
+  security: number;
+  x: number;
+  y: number;
+};
+
+export type MapChart = {
+  systems: MapPoint[];
+  links: [number, number][];
+};
+
+export type IntelAlert = {
+  systemId: number;
+  system: string;
+  jumps: number;
+  detail: string;
+  sound: boolean;
+  notify: boolean;
+  test: boolean;
 };

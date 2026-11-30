@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod commands;
+mod intel;
 mod tray;
 mod updates;
 
@@ -47,6 +48,9 @@ pub fn run() {
             let watcher = GamelogWatcher::new(Arc::clone(&core), &data);
             app.manage(Arc::clone(&core));
             app.manage(Arc::clone(&watcher));
+            let intel_state = Arc::new(intel::IntelState::load(&config, &data));
+            app.manage(Arc::clone(&intel_state));
+            intel::spawn(app.handle().clone(), Arc::clone(&intel_state));
             let restoring = Arc::clone(&core);
             tauri::async_runtime::spawn(async move {
                 restoring.resume_saved().await;
@@ -103,6 +107,12 @@ pub fn run() {
             commands::update_status,
             commands::update_check,
             commands::update_install,
+            intel::intel_snapshot,
+            intel::intel_map,
+            intel::intel_set_rules,
+            intel::intel_choose_folder,
+            intel::intel_test_alert,
+            intel::intel_portrait,
         ])
         .run(tauri::generate_context!())
         .expect("AA Desktop failed to start");

@@ -38,6 +38,12 @@ fn main() {
             "update_status",
             "update_check",
             "update_install",
+            "intel_snapshot",
+            "intel_map",
+            "intel_set_rules",
+            "intel_choose_folder",
+            "intel_test_alert",
+            "intel_portrait",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }
