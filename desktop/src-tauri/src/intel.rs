@@ -8,8 +8,9 @@ use aa_desktop_core::{
 use notify::Watcher;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
@@ -51,8 +52,12 @@ impl IntelState {
         }
     }
 
+    fn hub(&self) -> MutexGuard<'_, IntelHub> {
+        self.hub.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
     fn snapshot(&self) -> IntelSnapshot {
-        let hub = self.hub.lock().expect("intel");
+        let hub = self.hub();
         IntelSnapshot {
             health: hub.health(),
             alts: hub.alts(),
@@ -63,7 +68,7 @@ impl IntelState {
     }
 
     fn save(&self) {
-        let hub = self.hub.lock().expect("intel");
+        let hub = self.hub();
         let saved = Saved {
             folder: hub.folder().map(|path| path.to_path_buf()),
             rules: hub.rules().clone(),
@@ -96,13 +101,7 @@ pub fn spawn(app: AppHandle, state: Arc<IntelState>) {
         .ok();
         let mut watching: Option<PathBuf> = None;
         loop {
-            if let Some(folder) = state
-                .hub
-                .lock()
-                .expect("intel")
-                .folder()
-                .map(|p| p.to_path_buf())
-            {
+            if let Some(folder) = state.hub().folder().map(|path| path.to_path_buf()) {
                 if watching.as_ref() != Some(&folder) {
                     if let Some(previous) = watching.take() {
                         if let Some(watcher) = watcher.as_mut() {
@@ -119,7 +118,11 @@ pub fn spawn(app: AppHandle, state: Arc<IntelState>) {
                     }
                 }
             }
-            let alerts = state.hub.lock().expect("intel").scan();
+            let alerts =
+                catch_unwind(AssertUnwindSafe(|| state.hub().scan())).unwrap_or_else(|_| {
+                    state.hub().note_fault();
+                    Vec::new()
+                });
             let snapshot = state.snapshot();
             let _ = app.emit("intel-health", &snapshot.health);
             let _ = app.emit("intel-alts", &snapshot.alts);
@@ -156,7 +159,7 @@ pub fn intel_map() -> MapChart {
 #[tauri::command]
 pub fn intel_set_rules(state: State<'_, Arc<IntelState>>, rules: AlertRules) -> IntelSnapshot {
     {
-        let mut hub = state.hub.lock().expect("intel");
+        let mut hub = state.hub();
         let mut rules = rules;
         if rules.max_jumps > 30 {
             rules.max_jumps = 30;
@@ -175,21 +178,11 @@ pub async fn intel_choose_folder(
     let mut dialog = rfd::AsyncFileDialog::new()
         .set_title("Choose your EVE logs folder")
         .set_parent(&window);
-    if let Some(current) = state
-        .hub
-        .lock()
-        .expect("intel")
-        .folder()
-        .map(|p| p.to_path_buf())
-    {
+    if let Some(current) = state.hub().folder().map(|path| path.to_path_buf()) {
         dialog = dialog.set_directory(current);
     }
     if let Some(folder) = dialog.pick_folder().await {
-        state
-            .hub
-            .lock()
-            .expect("intel")
-            .set_folder(Some(folder.path().to_path_buf()));
+        state.hub().set_folder(Some(folder.path().to_path_buf()));
         state.save();
     }
     Ok(state.snapshot())
@@ -198,7 +191,7 @@ pub async fn intel_choose_folder(
 /// Settings only. The map screen does not call this.
 #[tauri::command]
 pub fn intel_test_alert(app: AppHandle, state: State<'_, Arc<IntelState>>) -> Alert {
-    let alert = state.hub.lock().expect("intel").test_alert();
+    let alert = state.hub().test_alert();
     let _ = app.emit("intel-alert", &alert);
     if alert.notify {
         os_notify(&alert);

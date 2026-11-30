@@ -147,6 +147,12 @@ impl IntelHub {
         }
     }
 
+    /// A scan panicked or a log could not be read. The watcher keeps running.
+    pub fn note_fault(&mut self) {
+        self.errors = self.errors.saturating_add(1);
+        self.watching = true;
+    }
+
     pub fn health(&self) -> IntelHealth {
         let state = if self.folder.is_none() {
             "idle"
