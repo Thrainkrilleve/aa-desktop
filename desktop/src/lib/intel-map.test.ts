@@ -40,9 +40,12 @@ test("Intel & Map renders duplicate ticker rows without throwing", async () => {
       intelBridges: async () => [],
       intelWormholes: async () => ({ enabled: false, baseUrl: "", hasToken: false, jumps: [], error: null }),
       intelActivity: async () => ({ counts: [], error: null }),
+      intelOverlay: async () => ({ kills: [], jumps: [], sovereignty: [], error: null }),
+      intelSchematic: async () => ({ region: "", cards: [], links: [] }),
       intelSystem: async () => null,
       intelPlan: async () => ({ jumps: 0, hops: [], error: null }),
       intelOpenZkill: async () => {},
+      intelOpenDotlan: async () => {},
     };\n`,
   );
   const compiled = compile(readFileSync(component, "utf8"), {

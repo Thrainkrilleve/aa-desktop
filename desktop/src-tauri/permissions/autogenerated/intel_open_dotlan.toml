@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-open-dotlan"
+description = "Enables the intel_open_dotlan command without any pre-configured scope."
+commands.allow = ["intel_open_dotlan"]
+
+[[permission]]
+identifier = "deny-intel-open-dotlan"
+description = "Denies the intel_open_dotlan command without any pre-configured scope."
+commands.deny = ["intel_open_dotlan"]

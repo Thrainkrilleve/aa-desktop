@@ -5,6 +5,15 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-30
+
+### Added
+
+- The New Eden map draws on WebGL when the machine has it, and on the 2D canvas otherwise. Zoom eases toward the cursor and the labels stay readable.
+- Region schematic lays a region's systems out as boxed cards with gate lines, Ansiblex dashes, and cross-region exits.
+- Map overlays color systems by security, ship, pod, or NPC kills, jumps per hour, or sovereignty. Hostile hits within 15 minutes draw a trail, and a jump-range ring uses real light-year coordinates.
+- The map toolbar floats over the chart. Hover shows a system tooltip, right-click sets a route or opens zKillboard and DOTLAN, and Ctrl+K jumps to a system.
+
 ## [0.6.0] - 2026-11-30
 
 ### Added

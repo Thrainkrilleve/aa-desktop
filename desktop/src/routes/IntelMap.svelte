@@ -8,13 +8,33 @@
     type IntelAlt,
     type KillCount,
     type MapChart,
+    type OverlayView,
     type RoutePlan,
+    type Schematic,
+    type SchematicCard,
     type SystemCard,
     type TickerRow,
     type WormholeJump,
     type WormholeView,
   } from "../lib/api";
   import { canvasPixels, pointerToCanvas } from "../lib/canvas-size";
+  import {
+    applyMenu,
+    buildStarScene,
+    cameraSettled,
+    easeCamera,
+    elbow,
+    OVERLAYS,
+    paintCanvas,
+    paintLabels,
+    paintWebGL,
+    probeWebGL,
+    RANGE_OPTIONS,
+    toggleView,
+    tooltipLine,
+    type MenuAction,
+    type OverlayMode,
+  } from "../lib/map-engine";
   import { eachKey, tickerKey } from "../lib/each-key";
   import {
     bandClass,
@@ -67,8 +87,23 @@
   let showHoles = $state(false);
   let layersOpen = $state(false);
   let routeOpen = $state(true);
+  let tickerOpen = $state(true);
+  let viewMode = $state<"cluster" | "region">("cluster");
+  let overlay = $state<OverlayMode>("security");
+  let rangeLy = $state(0);
+  let avoided = $state<string[]>([]);
+  let menu = $state<{ id: number; x: number; y: number } | null>(null);
+  let tip = $state<{ x: number; y: number; text: string } | null>(null);
+  let schematic = $state<Schematic | null>(null);
+  let overlayRows = $state<OverlayView | null>(null);
+  let searchBox = $state<HTMLInputElement | null>(null);
+  let targetCamera = $state<Camera>({ x: 0, y: 0, scale: 1 });
+  let gl: WebGL2RenderingContext | null = null;
+  let backend = $state<"webgl" | "canvas">("canvas");
   let bridgesOpen = $state(false);
   let canvas = $state<HTMLCanvasElement | null>(null);
+  let glCanvas = $state<HTMLCanvasElement | null>(null);
+  let anim = 0;
   let stage = $state<HTMLElement | null>(null);
   let cssWidth = $state(900);
   let cssHeight = $state(460);
@@ -129,7 +164,7 @@
       const framed = frame(loaded, "All New Eden");
       fitScale = framed.scale;
       limits = limitsForFit(framed.scale);
-      camera = framed;
+      aim(framed);
     }).catch(() => {
       chart = null;
     });
@@ -137,14 +172,15 @@
       bridges = loaded;
     }).catch(() => {});
     void api.intelWormholes(null).then(applyHoles).catch(() => {});
-    const surface = canvas;
+    const surface = stage;
     const wheel = (event: WheelEvent) => {
-      if (!surface) {
+      if (!surface || controlTarget(event.target)) {
         return;
       }
       event.preventDefault();
       const [x, y] = localPoint(surface, event.clientX, event.clientY);
-      camera = zoomAt(camera, x, y, cssWidth, cssHeight, event.deltaY < 0 ? 1.12 : 1 / 1.12, limits);
+      targetCamera = zoomAt(targetCamera, x, y, cssWidth, cssHeight, event.deltaY < 0 ? 1.12 : 1 / 1.12, limits);
+      kick();
     };
     surface?.addEventListener("wheel", wheel, { passive: false });
     const resize = () => applyCanvasSize();
@@ -158,10 +194,24 @@
         pulse += 1;
       }
     }, 450);
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchBox?.focus();
+        searchBox?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    gl = probeWebGL(glCanvas);
+    backend = gl ? "webgl" : "canvas";
     return () => {
       surface?.removeEventListener("wheel", wheel);
       observer.disconnect();
       clearInterval(beat);
+      window.removeEventListener("keydown", onKey);
+      if (anim) {
+        cancelAnimationFrame(anim);
+      }
     };
   });
 
@@ -177,7 +227,7 @@
     followedId = id;
     const system = chart.systems.find((item) => item.id === id);
     if (system) {
-      camera = { x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) };
+      aim({ x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) });
     }
   });
 
@@ -208,6 +258,18 @@
     }
     void api.intelActivity().then((view: ActivityView) => {
       kills = view.counts;
+      killError = view.error ?? "";
+    }).catch(() => {
+      killError = "activity is offline";
+    });
+  });
+
+  $effect(() => {
+    if (overlay === "security") {
+      return;
+    }
+    void api.intelOverlay().then((view: OverlayView) => {
+      overlayRows = view;
       killError = view.error ?? "";
     }).catch(() => {
       killError = "activity is offline";
@@ -250,7 +312,29 @@
   }
 
   function zoomBy(factor: number) {
-    camera = zoomAt(camera, cssWidth / 2, cssHeight / 2, cssWidth, cssHeight, factor, limits);
+    targetCamera = zoomAt(targetCamera, cssWidth / 2, cssHeight / 2, cssWidth, cssHeight, factor, limits);
+    kick();
+  }
+
+  function aim(next: Camera) {
+    targetCamera = next;
+    camera = next;
+  }
+
+  function kick() {
+    if (anim) {
+      return;
+    }
+    const step = () => {
+      if (cameraSettled(camera, targetCamera)) {
+        camera = targetCamera;
+        anim = 0;
+        return;
+      }
+      camera = easeCamera(camera, targetCamera, 0.28);
+      anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step);
   }
 
   $effect(() => {
@@ -267,7 +351,7 @@
   function resetView() {
     region = "All New Eden";
     if (chart) {
-      camera = frame(chart, "All New Eden");
+      aim(frame(chart, "All New Eden"));
     }
   }
 
@@ -279,7 +363,7 @@
     }
     follow = true;
     followedId = system.id;
-    camera = { x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) };
+    aim({ x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) });
   }
 
   function applyCanvasSize() {
@@ -290,13 +374,15 @@
     cssWidth = box.cssWidth;
     cssHeight = box.cssHeight;
     dpr = box.dpr;
-    if (canvas.width !== box.width || canvas.height !== box.height) {
-      canvas.width = box.width;
-      canvas.height = box.height;
+    for (const surface of [canvas, glCanvas]) {
+      if (surface && (surface.width !== box.width || surface.height !== box.height)) {
+        surface.width = box.width;
+        surface.height = box.height;
+      }
     }
   }
 
-  function localPoint(surface: HTMLCanvasElement, clientX: number, clientY: number): [number, number] {
+  function localPoint(surface: HTMLElement, clientX: number, clientY: number): [number, number] {
     const rect = surface.getBoundingClientRect();
     return pointerToCanvas(clientX, clientY, rect.left, rect.top, rect.width, rect.height, cssWidth, cssHeight);
   }
@@ -306,27 +392,33 @@
   let lastX = 0;
   let lastY = 0;
 
+  function controlTarget(target: EventTarget | null): boolean {
+    return target instanceof Element && !!target.closest("button, input, select, a, textarea, .menu, .hud");
+  }
+
   function down(event: PointerEvent) {
-    if (!canvas) {
+    if (!canvas || controlTarget(event.target)) {
       return;
     }
     dragging = true;
     moved = 0;
-    [lastX, lastY] = localPoint(canvas, event.clientX, event.clientY);
-    canvas.setPointerCapture(event.pointerId);
+    [lastX, lastY] = localPoint(stage ?? canvas, event.clientX, event.clientY);
+    (stage ?? canvas)?.setPointerCapture(event.pointerId);
   }
 
   function move(event: PointerEvent) {
-    if (!dragging || !canvas) {
+    if (!dragging || !stage) {
+      hoverAt(event.clientX, event.clientY);
       return;
     }
-    const [x, y] = localPoint(canvas, event.clientX, event.clientY);
+    const [x, y] = localPoint(stage, event.clientX, event.clientY);
     const dx = x - lastX;
     const dy = y - lastY;
     moved += Math.abs(dx) + Math.abs(dy);
     lastX = x;
     lastY = y;
-    camera = panBy(camera, dx, dy);
+    targetCamera = panBy(targetCamera, dx, dy);
+    camera = targetCamera;
   }
 
   function up(event: PointerEvent) {
@@ -350,7 +442,7 @@
       if (region !== "All New Eden" && system.region !== region) {
         continue;
       }
-      const [px, py] = project(camera, system.x, system.y, canvas.width, canvas.height);
+      const [px, py] = project(camera, system.x, system.y, cssWidth, cssHeight);
       const distance = Math.hypot(px - x, py - y);
       if (distance < 14 && (!best || distance < best.distance)) {
         best = { id: system.id, distance };
@@ -382,7 +474,7 @@
   async function planRoute() {
     planError = "";
     try {
-      plan = await api.intelPlan(origin, destination, mode);
+      plan = await api.intelPlan(origin, destination, mode, avoided);
       planError = plan.error ?? "";
     } catch (caught) {
       plan = null;
@@ -454,225 +546,301 @@
   }
 
   function draw() {
-    const surface = canvas;
-    const loaded = chart;
-    if (!surface || !loaded || !Array.isArray(loaded.systems) || !Array.isArray(loaded.links)) {
-      return;
-    }
-    const context = surface.getContext("2d");
-    if (!context) {
-      return;
-    }
     applyCanvasSize();
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    context.imageSmoothingEnabled = true;
-    context.lineCap = "round";
-    context.lineJoin = "round";
-    const width = cssWidth;
-    const height = cssHeight;
-    context.clearRect(0, 0, width, height);
-    context.fillStyle = "#090C12";
-    context.fillRect(0, 0, width, height);
-    const point = new Map<number, [number, number]>();
-    const byId = new Map(loaded.systems.map((system) => [system.id, system] as const));
-    const byName = new Map(loaded.systems.map((system) => [system.name.toLowerCase(), system] as const));
-    for (const system of loaded.systems) {
+    const loaded = chart;
+    const surface = backend === "webgl" ? labelContext() : canvas?.getContext("2d") ?? null;
+    if (!loaded || !surface || !Array.isArray(loaded.systems) || !Array.isArray(loaded.links)) {
+      return;
+    }
+    const scene = buildStarScene({
+      systems: loaded.systems.map((system) => ({
+        id: system.id,
+        name: system.name,
+        region: system.region,
+        security: system.security,
+        x: system.x,
+        y: system.y,
+        lyX: system.lyX ?? 0,
+        lyY: system.lyY ?? 0,
+        lyZ: system.lyZ ?? 0,
+        station: system.station,
+      })),
+      links: loaded.links,
+      bridges,
+      holes: holes?.jumps ?? [],
+      route: plan && !plan.error ? plan.hops.map((hop) => ({ systemId: hop.systemId, bridge: hop.bridge })) : null,
+      region,
+      camera,
+      fitScale,
+      showGates,
+      showBridges,
+      showHoles,
+      showHostiles,
+      query,
+      selectedId,
+      overlay,
+      kills: (overlayRows?.kills ?? kills).map((row) => ({
+        systemId: row.systemId,
+        ships: row.ships,
+        pods: row.pods,
+        npc: row.npc ?? 0,
+      })),
+      jumps: overlayRows?.jumps ?? [],
+      sov: (overlayRows?.sovereignty ?? []).map((row) => ({ systemId: row.systemId, hue: row.hue })),
+      ticker: rows.map((row) => ({ system: row.system, at: row.at, clear: row.clear })),
+      alts,
+      rangeLy,
+      now: Date.now() / 1000,
+      width: cssWidth,
+      height: cssHeight,
+      dpr,
+    });
+    const painted = backend === "webgl" && gl ? paintWebGL(gl, scene) : false;
+    if (!painted) {
+      const flat = canvas?.getContext("2d");
+      if (flat) {
+        paintCanvas(flat, scene);
+        paintLabels(flat, scene);
+      }
+      return;
+    }
+    surface.setTransform(dpr, 0, 0, dpr, 0, 0);
+    surface.clearRect(0, 0, cssWidth, cssHeight);
+    paintLabels(surface, scene);
+  }
+
+  function labelContext(): CanvasRenderingContext2D | null {
+    return canvas?.getContext("2d") ?? null;
+  }
+
+  function hoverAt(clientX: number, clientY: number) {
+    if (!chart || !stage || viewMode !== "cluster") {
+      tip = null;
+      return;
+    }
+    const [x, y] = localPoint(stage, clientX, clientY);
+    const system = systemAt(x, y);
+    if (!system) {
+      tip = null;
+      return;
+    }
+    const kill = (overlayRows?.kills ?? kills).find((row) => row.systemId === system.id);
+    const jump = overlayRows?.jumps.find((row) => row.systemId === system.id);
+    const intel = rows.find((row) => !row.clear && row.system.toLowerCase() === system.name.toLowerCase());
+    tip = {
+      x: clientX,
+      y: clientY,
+      text: tooltipLine(
+        system,
+        kill ? { systemId: kill.systemId, ships: kill.ships, pods: kill.pods, npc: kill.npc ?? 0 } : undefined,
+        jump,
+        intel ? intel.detail : "",
+      ),
+    };
+  }
+
+  function systemAt(x: number, y: number) {
+    if (!chart) {
+      return null;
+    }
+    let best: { id: number; distance: number } | null = null;
+    for (const system of chart.systems) {
       if (region !== "All New Eden" && system.region !== region) {
         continue;
       }
-      point.set(system.id, project(camera, system.x, system.y, width, height));
-    }
-    const onScreen = (pair: [number, number] | undefined) =>
-      !!pair && pair[0] >= -30 && pair[1] >= -30 && pair[0] <= width + 30 && pair[1] <= height + 30;
-    if (showGates) {
-      context.strokeStyle = "#1B2432";
-      context.lineWidth = 1;
-      context.setLineDash([]);
-      for (const [from, to] of loaded.links) {
-        const a = point.get(from);
-        const b = point.get(to);
-        if (!onScreen(a) && !onScreen(b)) {
-          continue;
-        }
-        if (!a || !b) {
-          continue;
-        }
-        context.beginPath();
-        context.moveTo(a[0], a[1]);
-        context.lineTo(b[0], b[1]);
-        context.stroke();
+      const [px, py] = project(camera, system.x, system.y, cssWidth, cssHeight);
+      const distance = Math.hypot(px - x, py - y);
+      if (distance < 14 && (!best || distance < best.distance)) {
+        best = { id: system.id, distance };
       }
     }
-    if (showBridges) {
-      context.strokeStyle = "#38BDF8";
-      context.lineWidth = 1.4;
-      context.setLineDash([7, 4]);
-      for (const bridge of bridges) {
-        const a = point.get(bridge.fromId);
-        const b = point.get(bridge.toId);
-        if (!a || !b) {
-          continue;
-        }
-        context.beginPath();
-        context.moveTo(a[0], a[1]);
-        context.lineTo(b[0], b[1]);
-        context.stroke();
-      }
-      context.setLineDash([]);
+    return best ? chart.systems.find((system) => system.id === best?.id) ?? null : null;
+  }
+
+  function openMenu(event: MouseEvent) {
+    if (!stage || viewMode !== "cluster" || controlTarget(event.target)) {
+      return;
     }
-    if (showHoles && holes) {
-      context.strokeStyle = "#A78BFA";
-      context.setLineDash([2, 4]);
-      for (const jump of holes.jumps) {
-        const from = byName.get(jump.fromName.toLowerCase());
-        const to = byName.get(jump.toName.toLowerCase());
-        const a = from ? point.get(from.id) : undefined;
-        const b = to ? point.get(to.id) : undefined;
-        if (!a || !b) {
-          continue;
-        }
-        context.beginPath();
-        context.moveTo(a[0], a[1]);
-        context.lineTo(b[0], b[1]);
-        context.stroke();
-      }
-      context.setLineDash([]);
+    event.preventDefault();
+    const [x, y] = localPoint(stage, event.clientX, event.clientY);
+    const system = systemAt(x, y);
+    menu = system ? { id: system.id, x: event.clientX, y: event.clientY } : null;
+  }
+
+  function runMenu(action: MenuAction) {
+    const system = chart?.systems.find((item) => item.id === menu?.id);
+    menu = null;
+    if (!system) {
+      return;
     }
-    if (plan && !plan.error) {
-      context.lineWidth = 2.4;
-      context.strokeStyle = "#38BDF8";
-      context.shadowColor = "#38BDF8";
-      context.shadowBlur = 8;
-      for (let index = 1; index < plan.hops.length; index += 1) {
-        const previous = byId.get(plan.hops[index - 1].systemId);
-        const next = byId.get(plan.hops[index].systemId);
-        const a = previous ? point.get(previous.id) : undefined;
-        const b = next ? point.get(next.id) : undefined;
-        if (!a || !b) {
-          continue;
-        }
-        context.setLineDash(plan.hops[index].bridge ? [7, 4] : []);
-        context.beginPath();
-        context.moveTo(a[0], a[1]);
-        context.lineTo(b[0], b[1]);
-        context.stroke();
-      }
-      context.setLineDash([]);
-      context.shadowBlur = 0;
+    const next = applyMenu(
+      {
+        origin,
+        destination,
+        avoided,
+        rangeLy,
+        view: viewMode,
+        region,
+        copied: "",
+        external: "",
+      },
+      action,
+      system,
+    );
+    origin = next.origin;
+    destination = next.destination;
+    avoided = next.avoided;
+    rangeLy = next.rangeLy;
+    viewMode = next.view;
+    if (next.region && next.region !== "All New Eden") {
+      region = next.region;
     }
-    const needle = query.trim().toLowerCase();
-    const labelGrid = new Set<string>();
-    for (const system of loaded.systems) {
-      const at = point.get(system.id);
-      if (!onScreen(at) || !at) {
-        continue;
-      }
-      context.fillStyle = bandColor(system.region, system.security);
-      const hit = needle.length > 0 && (system.name.toLowerCase().includes(needle) || system.region.toLowerCase().includes(needle));
-      context.globalAlpha = needle.length === 0 || hit ? 0.95 : 0.18;
-      context.beginPath();
-      context.arc(at[0], at[1], hit || system.id === selectedId ? 3.2 : 1.5, 0, Math.PI * 2);
-      context.fill();
-      if (showSystemNames(camera.scale, fitScale)) {
-        const cell = `${Math.floor(at[0] / 52)}:${Math.floor(at[1] / 16)}`;
-        const important = system.id === selectedId || hit;
-        if (important || !labelGrid.has(cell)) {
-          labelGrid.add(cell);
-          context.globalAlpha = 0.9;
-          context.fillStyle = "#E7EDF5";
-          context.font = "11px Segoe UI, sans-serif";
-          context.fillText(system.name, at[0] + 4, at[1] - 4);
-        }
-      }
+    if (action === "origin" || action === "destination") {
+      originTouched = action === "origin" ? true : originTouched;
+      routeOpen = true;
     }
-    context.globalAlpha = 1;
-    if (showRegionNames(camera.scale, fitScale)) {
-      context.fillStyle = "#9AABBE";
-      context.font = "12px Segoe UI, sans-serif";
-      for (const center of centers) {
-        if (region !== "All New Eden" && center.name !== region) {
-          continue;
-        }
-        const at = project(camera, center.x, center.y, width, height);
-        if (!onScreen(at)) {
-          continue;
-        }
-        context.fillText(center.name, at[0], at[1]);
-      }
+    if (action === "copy") {
+      void copyName(system.name);
     }
-    if (showHostiles) {
-      const now = Date.now() / 1000;
-      for (const row of rows) {
-        if (row.clear) {
-          continue;
-        }
-        const system = byName.get(row.system.toLowerCase());
-        const at = system ? point.get(system.id) : undefined;
-        if (!at) {
-          continue;
-        }
-        const ageSeconds = Math.max(0, now - row.at);
-        context.globalAlpha = Math.max(0.15, 1 - ageSeconds / 900);
-        context.strokeStyle = "#EF4444";
-        context.shadowColor = "#EF4444";
-        context.shadowBlur = 6;
-        context.lineWidth = 1;
-        context.beginPath();
-        context.arc(at[0], at[1], 6, 0, Math.PI * 2);
-        context.stroke();
-      }
-      context.globalAlpha = 1;
-      context.shadowBlur = 0;
+    if (next.external === "zkill") {
+      void api.intelOpenZkill(system.id);
     }
-    if (showKills) {
-      const wobble = 1 + (pulse % 2) * 1.5;
-      for (const count of kills) {
-        const at = point.get(count.systemId);
-        if (!at) {
-          continue;
-        }
-        const total = count.ships + count.pods;
-        context.globalAlpha = 0.55;
-        context.strokeStyle = "#F59E0B";
-        context.lineWidth = 1;
-        context.beginPath();
-        context.arc(at[0], at[1], 5 + Math.min(10, Math.log2(total + 1) * 2) + wobble, 0, Math.PI * 2);
-        context.stroke();
-      }
-      context.globalAlpha = 1;
+    if (next.external === "dotlan") {
+      void api.intelOpenDotlan(system.id);
     }
-    for (const alt of alts) {
-      const at = alt.systemId === null ? undefined : point.get(alt.systemId);
-      if (!at) {
-        continue;
-      }
-      context.strokeStyle = "#38BDF8";
-      context.shadowColor = "#38BDF8";
-      context.shadowBlur = 8;
-      context.lineWidth = 2;
-      context.beginPath();
-      context.arc(at[0], at[1], 7, 0, Math.PI * 2);
-      context.stroke();
+    if (next.view === "region") {
+      void loadSchematic(region);
     }
-    context.shadowBlur = 0;
-    if (selectedId !== null) {
-      const at = point.get(selectedId);
-      if (at) {
-        context.strokeStyle = "#E7EDF5";
-        context.lineWidth = 1.5;
-        context.beginPath();
-        context.arc(at[0], at[1], 9, 0, Math.PI * 2);
-        context.stroke();
+    if (action === "range" || action === "origin") {
+      selectedId = system.id;
+    }
+  }
+
+  function jumpToQuery(event: KeyboardEvent) {
+    if (event.key !== "Enter" || !chart) {
+      return;
+    }
+    const exact = chart.systems.find((system) => system.name.toLowerCase() === query.trim().toLowerCase());
+    const system = exact ?? suggestSystems(chart.systems, query)[0];
+    if (!system) {
+      return;
+    }
+    event.preventDefault();
+    query = system.name;
+    selectedId = system.id;
+    region = "All New Eden";
+    viewMode = "cluster";
+    aim({ x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) });
+    kick();
+  }
+
+  async function loadSchematic(name: string) {
+    try {
+      schematic = await api.intelSchematic(name);
+    } catch {
+      schematic = null;
+    }
+  }
+
+  function useSchematic() {
+    viewMode = toggleView(viewMode);
+    if (viewMode === "region") {
+      const selected = chart?.systems.find((system) => system.id === selectedId);
+      const next = region !== "All New Eden" ? region : selected?.region ?? regions.find((name) => name !== "All New Eden") ?? "";
+      if (next) {
+        region = next;
+        void loadSchematic(next);
       }
     }
   }
+
+  function chooseCard(card: SchematicCard) {
+    if (card.stub) {
+      region = card.exitRegion;
+      void loadSchematic(card.exitRegion);
+      return;
+    }
+    selectedId = card.id;
+    query = card.name;
+  }
+
+  function onRegion() {
+    if (viewMode === "region" && region !== "All New Eden") {
+      void loadSchematic(region);
+      return;
+    }
+    if (chart) {
+      aim(fitAll(chart));
+    }
+  }
+
+  function schematicBox(cards: SchematicCard[]): string {
+    let cols = 1;
+    let rowsHigh = 1;
+    for (const card of cards) {
+      cols = Math.max(cols, card.col + 1);
+      rowsHigh = Math.max(rowsHigh, card.row + 1);
+    }
+    return `0 0 ${cols * 168} ${rowsHigh * 52}`;
+  }
+
+  function cardPoint(id: number): [number, number] | null {
+    const card = schematic?.cards.find((item) => item.id === id);
+    if (!card) {
+      return null;
+    }
+    return [card.col * 168 + 84, card.row * 52 + 28];
+  }
+
+  function markerFill(card: SchematicCard): string {
+    const intel = rows.some((row) => !row.clear && row.system.toLowerCase() === card.name.toLowerCase());
+    if (intel) {
+      return "#EF4444";
+    }
+    if (card.station) {
+      return "#38BDF8";
+    }
+    const holder = overlayRows?.sovereignty.find((row) => row.systemId === card.id);
+    if (holder) {
+      return `hsl(${holder.hue} 70% 55%)`;
+    }
+    return "#6B7C90";
+  }
+
 </script>
 
-<div class="intel">
-  <h2>Intel & Map</h2>
-  <div class="intel-bar">
-    <input type="search" placeholder="System or region" bind:value={query} />
-    <select bind:value={region} onchange={() => chart && (camera = fitAll(chart))}>
+<div class="intel map-bleed">
+  <h2 class="sr">Intel & Map</h2>
+  <div class="map-stage" role="application" aria-label="New Eden map" bind:this={stage}
+    onpointerdown={down}
+    onpointermove={move}
+    onpointerup={up}
+    onpointerleave={() => { dragging = false; tip = null; }}
+    oncontextmenu={openMenu}>
+  <canvas bind:this={glCanvas} class="star-map" class:hidden={backend !== "webgl" || viewMode !== "cluster"}></canvas>
+  <canvas bind:this={canvas} class="star-map" class:labels={backend === "webgl"} class:hidden={viewMode !== "cluster"}></canvas>
+  {#if viewMode === "region" && schematic}
+    <svg class="schematic" viewBox={schematicBox(schematic.cards)}>
+      {#each schematic.links as link, index (eachKey(`${link.fromId}-${link.toId}`, index))}
+        {@const from = cardPoint(link.fromId)}
+        {@const to = cardPoint(link.toId)}
+        {#if from && to}
+          <polyline points={elbow(from[0], from[1], to[0], to[1])} fill="none" stroke={link.bridge ? "#38BDF8" : "#8AA0B8"} stroke-dasharray={link.bridge ? "7 4" : undefined} />
+        {/if}
+      {/each}
+      {#each schematic.cards as card, index (eachKey(card.id, index))}
+        <g class="schema-card" role="button" tabindex="0" transform={`translate(${card.col * 168 + 8}, ${card.row * 52 + 8})`} onclick={() => chooseCard(card)} onkeydown={(event) => { if (event.key === "Enter") chooseCard(card); }}>
+          <rect width="152" height="40" rx="5" />
+          <text x="8" y="17">{card.name}</text>
+          <text x="8" y="31" class="sub">{card.stub ? card.exitRegion : securityText(card.security)}</text>
+          <circle cx="138" cy="20" r="4" fill={markerFill(card)} />
+        </g>
+      {/each}
+    </svg>
+  {/if}
+  <div class="intel-bar float-bar">
+    <input type="search" placeholder="Ctrl+K system" bind:this={searchBox} bind:value={query} onkeydown={jumpToQuery} />
+    <select bind:value={region} onchange={() => onRegion()}>
       {#each regions as name, index (eachKey(name, index))}
         <option value={name}>{name}</option>
       {/each}
@@ -688,13 +856,23 @@
     {/if}
     <button class="tiny" type="button" onclick={() => zoomBy(1.12)} aria-label="Zoom in">+</button>
     <button class="tiny" type="button" onclick={() => zoomBy(1 / 1.12)} aria-label="Zoom out">−</button>
-    <button class="tiny" type="button" onclick={() => chart && (camera = fitAll(chart))}>Zoom to fit</button>
+    <button class="tiny" type="button" onclick={() => chart && aim(fitAll(chart))}>Zoom to fit</button>
     <button class="tiny" type="button" onclick={resetView}>Reset view</button>
     <button class="tiny" type="button" onclick={focusAlt}>Focus alt</button>
+    <button class="tiny" type="button" onclick={useSchematic}>{viewMode === "region" ? "Cluster" : "Region schematic"}</button>
+    <select bind:value={overlay} aria-label="Overlay">
+      {#each OVERLAYS as item, index (eachKey(item.id, index))}
+        <option value={item.id}>{item.label}</option>
+      {/each}
+    </select>
+    <select aria-label="Jump range" value={rangeLy} onchange={(event) => (rangeLy = Number(event.currentTarget.value))}>
+      {#each RANGE_OPTIONS as ly, index (eachKey(ly, index))}
+        <option value={ly}>{ly === 0 ? "Jump range" : `${ly} LY`}</option>
+      {/each}
+    </select>
     <button class="tiny" type="button" onclick={() => onhud?.()}>Fly HUD</button>
+    {#if backend === "webgl"}<span class="muted">WebGL</span>{:else}<span class="muted">Canvas</span>{/if}
   </div>
-  <div class="map-stage" bind:this={stage}>
-    <canvas bind:this={canvas} class="star-map" onpointerdown={down} onpointermove={move} onpointerup={up} onpointerleave={up}></canvas>
     {#if card}
       <aside class="hud">
         <p class="hud-name">{card.name}</p>
@@ -729,6 +907,25 @@
         </div>
         {#if copied}<p class="muted">Copied.</p>{/if}
       </aside>
+    {/if}
+    {#if tip}
+      <div class="tip" style:left="{tip.x + 14}px" style:top="{tip.y + 14}px">{tip.text}</div>
+    {/if}
+    {#if menu}
+      {@const picked = menu}
+      {@const system = chart?.systems.find((item) => item.id === picked.id)}
+      {#if system}
+        <div class="menu" style:left="{menu.x}px" style:top="{menu.y}px">
+          <button type="button" onclick={() => runMenu("origin")}>Set Origin</button>
+          <button type="button" onclick={() => runMenu("destination")}>Set Destination</button>
+          <button type="button" onclick={() => runMenu("avoid")}>Avoid System</button>
+          <button type="button" onclick={() => runMenu("range")}>Show Jump Range (LY)</button>
+          <button type="button" onclick={() => runMenu("schematic")}>Open Region Schematic</button>
+          <button type="button" onclick={() => runMenu("copy")}>Copy System Name</button>
+          <button type="button" onclick={() => runMenu("zkill")}>Open on zKillboard</button>
+          <button type="button" onclick={() => runMenu("dotlan")}>Open on DOTLAN</button>
+        </div>
+      {/if}
     {/if}
   </div>
   {#if killError && showKills}<p class="muted">{killError}</p>{/if}
@@ -766,6 +963,13 @@
         </label>
         <button type="button" class="primary" onclick={planRoute}>Plan</button>
       </div>
+      {#if avoided.length > 0}
+        <ul class="hud-list">
+          {#each avoided as name, index (eachKey(name, index))}
+            <li>Avoid {name} <button type="button" class="tiny" onclick={() => (avoided = avoided.filter((item) => item !== name))}>Remove</button></li>
+          {/each}
+        </ul>
+      {/if}
       {#if planError}<p class="muted">{planError}</p>{/if}
       {#if plan && !plan.error}
         <p>{jumpLabel(plan.jumps)}</p>
@@ -824,6 +1028,8 @@
     {/if}
   </details>
 
+  <details class="fold" bind:open={tickerOpen}>
+  <summary>Intel ticker</summary>
   <div class="intel-drawer">
     <section>
       <h2>Intel Ticker (Live)</h2>
@@ -856,4 +1062,5 @@
       {/if}
     </section>
   </div>
+  </details>
 </div>
