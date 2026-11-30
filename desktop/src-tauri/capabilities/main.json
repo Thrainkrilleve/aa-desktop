@@ -48,6 +48,12 @@
     "allow-intel-activity",
     "allow-intel-open-zkill",
     "allow-intel-wormholes",
+    "allow-scan-parse",
+    "allow-scan-watch",
+    "allow-scan-resolve",
+    "allow-scan-open",
+    "allow-hud-set-open",
+    "allow-hud-publish",
     "core:event:allow-listen"
   ]
 }

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 pub const SYSTEM_KILLS_URL: &str =
     "https://esi.evetech.net/latest/universe/system_kills/?datasource=tranquility";
 pub const ACTIVITY_USER_AGENT: &str =
-    "aa-desktop/0.5.1 (intel-map; +https://github.com/Thrainkrilleve/aa-desktop)";
+    "aa-desktop/0.6.0 (intel-map; +https://github.com/Thrainkrilleve/aa-desktop)";
 const TTL: Duration = Duration::from_secs(10 * 60);
 const BODY_LIMIT: usize = 2 * 1024 * 1024;
 

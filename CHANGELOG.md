@@ -5,6 +5,14 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-30
+
+### Added
+
+- The New Eden map canvas follows the window size and the display scale, so gates, route glow, and system names stay sharp when the window is resized or the screen is HiDPI.
+- Local & D-Scan accepts a paste or Ctrl+V, and an optional clipboard watch that stays off until you turn it on. A D-scan is grouped by ship class with on-grid and off-grid counts. A local list is grouped by corporation or alliance from public ESI, with a hostile badge when intel names that group and a zKillboard link opened in the system browser.
+- An optional Fly HUD strip stays above other windows and shows the active alt, security, nearest hostile, and the next planned jump. Closing the main window closes the strip.
+
 ## [0.5.1] - 2026-11-30
 
 ### Fixed

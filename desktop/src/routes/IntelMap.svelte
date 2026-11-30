@@ -14,6 +14,7 @@
     type WormholeJump,
     type WormholeView,
   } from "../lib/api";
+  import { canvasPixels, pointerToCanvas } from "../lib/canvas-size";
   import { eachKey, tickerKey } from "../lib/each-key";
   import {
     bandClass,
@@ -41,12 +42,18 @@
     rules,
     onrules,
     signedIn = false,
+    onhud,
+    onroute,
+    onplace,
   }: {
     alts: IntelAlt[];
     ticker: TickerRow[];
     rules: AlertRules | null;
     onrules: (rules: AlertRules) => void;
     signedIn?: boolean;
+    onhud?: () => void;
+    onroute?: (nextHop: string) => void;
+    onplace?: (security: number, region: string) => void;
   } = $props();
 
   let chart = $state<MapChart | null>(null);
@@ -62,6 +69,10 @@
   let routeOpen = $state(true);
   let bridgesOpen = $state(false);
   let canvas = $state<HTMLCanvasElement | null>(null);
+  let stage = $state<HTMLElement | null>(null);
+  let cssWidth = $state(900);
+  let cssHeight = $state(460);
+  let dpr = $state(1);
   let camera = $state<Camera>({ x: 0, y: 0, scale: 1 });
   let fitScale = $state(1);
   let limits = $state<ScaleLimits>({ min: 0.5, max: 80 });
@@ -133,9 +144,15 @@
       }
       event.preventDefault();
       const [x, y] = localPoint(surface, event.clientX, event.clientY);
-      camera = zoomAt(camera, x, y, surface.width, surface.height, event.deltaY < 0 ? 1.12 : 1 / 1.12, limits);
+      camera = zoomAt(camera, x, y, cssWidth, cssHeight, event.deltaY < 0 ? 1.12 : 1 / 1.12, limits);
     };
     surface?.addEventListener("wheel", wheel, { passive: false });
+    const resize = () => applyCanvasSize();
+    const observer = new ResizeObserver(resize);
+    if (stage) {
+      observer.observe(stage);
+    }
+    resize();
     const beat = setInterval(() => {
       if (showKills) {
         pulse += 1;
@@ -143,6 +160,7 @@
     }, 450);
     return () => {
       surface?.removeEventListener("wheel", wheel);
+      observer.disconnect();
       clearInterval(beat);
     };
   });
@@ -217,8 +235,9 @@
     if (!Number.isFinite(minX)) {
       return { x: 0, y: 0, scale: 1 };
     }
-    const width = canvas?.width ?? 900;
-    const height = canvas?.height ?? 460;
+    applyCanvasSize();
+    const width = cssWidth || 900;
+    const height = cssHeight || 460;
     const fitted = fitCamera(minX, minY, maxX, maxY, width, height);
     if (regionName === "All New Eden") {
       return fitted;
@@ -231,11 +250,19 @@
   }
 
   function zoomBy(factor: number) {
-    if (!canvas) {
-      return;
-    }
-    camera = zoomAt(camera, canvas.width / 2, canvas.height / 2, canvas.width, canvas.height, factor, limits);
+    camera = zoomAt(camera, cssWidth / 2, cssHeight / 2, cssWidth, cssHeight, factor, limits);
   }
+
+  $effect(() => {
+    const next = plan && !plan.error && plan.hops.length > 1 ? plan.hops[1].name : "";
+    onroute?.(next);
+  });
+
+  $effect(() => {
+    const alt = alts.find((item) => item.systemId !== null) ?? alts[0];
+    const system = chart?.systems.find((item) => item.id === alt?.systemId);
+    onplace?.(system?.security ?? 0, system?.region ?? "");
+  });
 
   function resetView() {
     region = "All New Eden";
@@ -255,11 +282,23 @@
     camera = { x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) };
   }
 
+  function applyCanvasSize() {
+    if (!canvas || !stage) {
+      return;
+    }
+    const box = canvasPixels(stage.clientWidth, stage.clientHeight || 420, window.devicePixelRatio || 1);
+    cssWidth = box.cssWidth;
+    cssHeight = box.cssHeight;
+    dpr = box.dpr;
+    if (canvas.width !== box.width || canvas.height !== box.height) {
+      canvas.width = box.width;
+      canvas.height = box.height;
+    }
+  }
+
   function localPoint(surface: HTMLCanvasElement, clientX: number, clientY: number): [number, number] {
     const rect = surface.getBoundingClientRect();
-    const x = ((clientX - rect.left) / Math.max(rect.width, 1)) * surface.width;
-    const y = ((clientY - rect.top) / Math.max(rect.height, 1)) * surface.height;
-    return [x, y];
+    return pointerToCanvas(clientX, clientY, rect.left, rect.top, rect.width, rect.height, cssWidth, cssHeight);
   }
 
   let dragging = false;
@@ -424,8 +463,13 @@
     if (!context) {
       return;
     }
-    const width = surface.width;
-    const height = surface.height;
+    applyCanvasSize();
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    context.imageSmoothingEnabled = true;
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    const width = cssWidth;
+    const height = cssHeight;
     context.clearRect(0, 0, width, height);
     context.fillStyle = "#090C12";
     context.fillRect(0, 0, width, height);
@@ -497,6 +541,8 @@
     if (plan && !plan.error) {
       context.lineWidth = 2.4;
       context.strokeStyle = "#38BDF8";
+      context.shadowColor = "#38BDF8";
+      context.shadowBlur = 8;
       for (let index = 1; index < plan.hops.length; index += 1) {
         const previous = byId.get(plan.hops[index - 1].systemId);
         const next = byId.get(plan.hops[index].systemId);
@@ -512,6 +558,7 @@
         context.stroke();
       }
       context.setLineDash([]);
+      context.shadowBlur = 0;
     }
     const needle = query.trim().toLowerCase();
     const labelGrid = new Set<string>();
@@ -567,12 +614,15 @@
         const ageSeconds = Math.max(0, now - row.at);
         context.globalAlpha = Math.max(0.15, 1 - ageSeconds / 900);
         context.strokeStyle = "#EF4444";
+        context.shadowColor = "#EF4444";
+        context.shadowBlur = 6;
         context.lineWidth = 1;
         context.beginPath();
         context.arc(at[0], at[1], 6, 0, Math.PI * 2);
         context.stroke();
       }
       context.globalAlpha = 1;
+      context.shadowBlur = 0;
     }
     if (showKills) {
       const wobble = 1 + (pulse % 2) * 1.5;
@@ -597,11 +647,14 @@
         continue;
       }
       context.strokeStyle = "#38BDF8";
+      context.shadowColor = "#38BDF8";
+      context.shadowBlur = 8;
       context.lineWidth = 2;
       context.beginPath();
       context.arc(at[0], at[1], 7, 0, Math.PI * 2);
       context.stroke();
     }
+    context.shadowBlur = 0;
     if (selectedId !== null) {
       const at = point.get(selectedId);
       if (at) {
@@ -638,9 +691,10 @@
     <button class="tiny" type="button" onclick={() => chart && (camera = fitAll(chart))}>Zoom to fit</button>
     <button class="tiny" type="button" onclick={resetView}>Reset view</button>
     <button class="tiny" type="button" onclick={focusAlt}>Focus alt</button>
+    <button class="tiny" type="button" onclick={() => onhud?.()}>Fly HUD</button>
   </div>
-  <div class="map-stage">
-    <canvas bind:this={canvas} class="star-map" width="900" height="460" onpointerdown={down} onpointermove={move} onpointerup={up} onpointerleave={up}></canvas>
+  <div class="map-stage" bind:this={stage}>
+    <canvas bind:this={canvas} class="star-map" onpointerdown={down} onpointermove={move} onpointerup={up} onpointerleave={up}></canvas>
     {#if card}
       <aside class="hud">
         <p class="hud-name">{card.name}</p>

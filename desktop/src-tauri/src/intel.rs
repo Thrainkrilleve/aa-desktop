@@ -66,7 +66,7 @@ impl IntelState {
         }
     }
 
-    fn hub(&self) -> MutexGuard<'_, IntelHub> {
+    pub(crate) fn hub(&self) -> MutexGuard<'_, IntelHub> {
         self.hub.lock().unwrap_or_else(|err| err.into_inner())
     }
 

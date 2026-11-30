@@ -13,6 +13,8 @@
     ontoggle,
     onresync,
     onsettings,
+    onhud,
+    hudOpen = false,
   }: {
     server: ServerView | null;
     session: SessionView | null;
@@ -24,6 +26,8 @@
     ontoggle: () => void;
     onresync: () => void;
     onsettings: () => void;
+    onhud?: () => void;
+    hudOpen?: boolean;
   } = $props();
 
   const versionLabel = $derived.by(() => {
@@ -98,6 +102,7 @@
       No server
     {/if}
   </span>
+  <button class="tiny" type="button" onclick={() => onhud?.()}>{hudOpen ? "Fly HUD on" : "Fly HUD"}</button>
   <button
     class="linkish telemetry-version"
     onclick={onsettings}

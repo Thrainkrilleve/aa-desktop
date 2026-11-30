@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scan-resolve"
+description = "Enables the scan_resolve command without any pre-configured scope."
+commands.allow = ["scan_resolve"]
+
+[[permission]]
+identifier = "deny-scan-resolve"
+description = "Denies the scan_resolve command without any pre-configured scope."
+commands.deny = ["scan_resolve"]

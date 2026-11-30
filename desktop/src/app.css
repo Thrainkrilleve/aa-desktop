@@ -18,6 +18,14 @@ body,
   height: 100%;
 }
 
+html.fly-body,
+body.fly-body,
+body.fly-body #app {
+  background: transparent;
+  height: 56px;
+  overflow: hidden;
+}
+
 button,
 input {
   font: inherit;

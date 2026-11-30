@@ -31,6 +31,15 @@ fn shell_csp_and_capabilities_stay_minimal() {
         "core:default",
     ] {
         assert!(!caps.contains(forbidden), "{forbidden} is granted");
+        for entry in std::fs::read_dir(root.join("capabilities")).unwrap() {
+            let text = std::fs::read_to_string(entry.unwrap().path())
+                .unwrap()
+                .to_ascii_lowercase();
+            assert!(
+                !text.contains(forbidden),
+                "{forbidden} is granted in a capability"
+            );
+        }
     }
     assert!(caps.contains("allow-sign-in"));
     assert!(config.contains(

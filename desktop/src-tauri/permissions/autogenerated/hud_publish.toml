@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hud-publish"
+description = "Enables the hud_publish command without any pre-configured scope."
+commands.allow = ["hud_publish"]
+
+[[permission]]
+identifier = "deny-hud-publish"
+description = "Denies the hud_publish command without any pre-configured scope."
+commands.deny = ["hud_publish"]
