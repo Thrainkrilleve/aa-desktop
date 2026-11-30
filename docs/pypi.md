@@ -37,4 +37,4 @@ git push origin bridge-v0.2.0
 
 The tag has to be `bridge-v` plus the version in `pyproject.toml`. `bridge-v0.2.0` publishes version `0.2.0`. Anything else fails before the upload.
 
-A manual run (Actions → Publish bridge → Run workflow) builds and checks the package and does not upload. Turn off **dry run** on that form only when the run should publish the version currently in `pyproject.toml`.
+A manual run (Actions → Publish bridge → Run workflow) has to be started from `main`. It builds and checks the package and does not upload while **dry run** is on. Turn off **dry run** only when the run should publish the version currently in `pyproject.toml`. That run creates `bridge-v<version>` on the `main` commit if the tag is missing. A tag that already points at a different commit is refused. The workflow token's tag push does not start a second publish.

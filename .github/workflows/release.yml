@@ -1,20 +1,24 @@
 name: Release
 
-# Pushing a tag "v<version>" (matching desktop/src-tauri/tauri.conf.json,
-# desktop/src-tauri/Cargo.toml, and desktop/package.json) builds the
-# installers, signs the updater artifacts, and publishes them with
-# latest.json on this repository's GitHub Releases. The app downloads
+# A v* tag, or a manual run from main, builds the installers, signs the
+# updater artifacts, and publishes them with latest.json on this
+# repository's GitHub Releases. The app downloads
 # https://github.com/Thrainkrilleve/aa-desktop/releases/latest/download/latest.json
 # Setup: docs/releasing.md. The bridge package is published separately by
 # publish.yml on bridge-v* tags.
 #
-# Both jobs run in the "release" environment. Protect it with a required
-# reviewer, so nothing is signed or published until the owner approves the
-# run. The signing key and the releases-repo token live only there.
+# build and publish run in the "release" environment. Protect it with a
+# required reviewer, so nothing is signed or published until the owner
+# approves the run. The signing key and the releases-repo token live only
+# there. prepare only reads the version files and needs no secrets.
+#
+# A manual run creates the annotated v<version> tag when it is missing.
+# Pushing that tag with GITHUB_TOKEN does not start this workflow again.
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -24,8 +28,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  prepare:
+    name: Resolve the release tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version and choose the tag
+        id: release
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::One-click releases run only from main."
+              exit 1
+            fi
+            VERSION="$(python3 -c 'import json; print(json.load(open("desktop/src-tauri/tauri.conf.json"))["version"])')"
+            python3 scripts/read_version.py desktop-tag "v${VERSION}"
+            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+            echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/read_version.py desktop-tag "$GITHUB_REF_NAME"
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build (${{ matrix.platform }})
+    needs: prepare
     environment: release
     strategy:
       fail-fast: true
@@ -47,7 +78,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check the tag matches the app version
-        run: python3 scripts/read_version.py desktop-tag "$GITHUB_REF_NAME"
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: python3 scripts/read_version.py desktop-tag "$RELEASE_TAG"
       - name: Check the release settings are present
         env:
           PUBKEY: ${{ vars.AA_DESKTOP_UPDATER_PUBKEY }}
@@ -109,7 +142,7 @@ jobs:
 
   publish:
     name: Publish the GitHub Release
-    needs: build
+    needs: [prepare, build]
     environment: release
     runs-on: ubuntu-latest
     permissions:
@@ -118,6 +151,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
       - uses: actions/download-artifact@v4
         with:
           path: bundles-raw
@@ -127,25 +161,56 @@ jobs:
           for platform in windows linux macos; do
             mv "bundles-raw/bundle-$platform" "bundles/$platform"
           done
-      - name: Release notes from the changelog
+      - name: Tag this commit when the release tag is missing
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes-tag.txt
+          git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}" || true
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            existing="$(git rev-parse "refs/tags/${TAG}^{}")"
+            if [ "$existing" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag $TAG already points at $existing, not $GITHUB_SHA. Bump the version instead of reusing the tag."
+              exit 1
+            fi
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" "$GITHUB_SHA" -m "AA Desktop $VERSION"
+            git push origin "$TAG"
+          fi
+      - name: Release notes from the changelog
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          git tag -l --format='%(contents)' "$TAG" > notes-tag.txt
           python3 scripts/changelog_notes.py \
-            --version "${GITHUB_REF_NAME#v}" \
+            --version "$VERSION" \
             --changelog CHANGELOG.md \
             --fallback notes-tag.txt \
             --output notes.txt
       - name: Collect files and write latest.json
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           python3 scripts/make_latest_json.py \
-            --version "${GITHUB_REF_NAME#v}" --tag "$GITHUB_REF_NAME" \
+            --version "$VERSION" --tag "$TAG" \
             --repo "$GITHUB_REPOSITORY" --notes-file notes.txt \
             --input bundles --output release
           (cd release && sha256sum * > SHA256SUMS)
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" release/* \
-            --title "AA Desktop ${GITHUB_REF_NAME#v}" \
-            --notes-file notes.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "AA Desktop $VERSION" --notes-file notes.txt
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* \
+              --title "AA Desktop $VERSION" \
+              --notes-file notes.txt
+          fi

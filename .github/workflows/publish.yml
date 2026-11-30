@@ -4,9 +4,14 @@ name: Publish bridge
 # tests the bridge, builds the sdist and wheel, and publishes them to PyPI
 # with Trusted Publishing. There is no PyPI token. Setup: docs/pypi.md.
 #
+# A manual run from main does the same. Dry run is the default, so the
+# button builds and checks without uploading. Turning dry run off publishes
+# the version in pyproject.toml and creates the bridge-v tag when it is
+# missing. Pushing that tag with GITHUB_TOKEN does not start this workflow
+# again.
+#
 # The job uses the "pypi" environment. Protect it with a required reviewer
-# if a publish should wait for approval. A manual run builds and checks
-# only, unless dry run is turned off.
+# if a publish should wait for approval.
 
 on:
   push:
@@ -30,17 +35,36 @@ jobs:
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Refuse a manual run that is not main
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Bridge publishes can only be started from main."
+            exit 1
+          fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Check the tag matches the package version
-        if: github.event_name == 'push'
+      - name: Check the version and choose the tag
+        id: release
         run: |
-          python3 scripts/read_version.py bridge-tag "$GITHUB_REF_NAME"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            python3 scripts/read_version.py bridge-tag "$GITHUB_REF_NAME"
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "version=${GITHUB_REF_NAME#bridge-v}" >> "$GITHUB_OUTPUT"
+          else
+            VERSION="$(python3 -c 'import sys; sys.path.insert(0, "scripts"); from read_version import file_version; from pathlib import Path; print(file_version(Path("bridge/pyproject.toml"), "[project]"))')"
+            python3 scripts/read_version.py bridge-tag "bridge-v${VERSION}"
+            echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+            echo "tag=bridge-v${VERSION}" >> "$GITHUB_OUTPUT"
+          fi
       - name: Test, build, and check the package
         run: |
           python -m pip install --upgrade pip
@@ -48,6 +72,25 @@ jobs:
           pytest bridge
           python -m build bridge
           twine check bridge/dist/*
+      - name: Tag this commit when the bridge tag is missing
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run == false
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}" || true
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            existing="$(git rev-parse "refs/tags/${TAG}^{}")"
+            if [ "$existing" != "$GITHUB_SHA" ]; then
+              echo "::error::Tag $TAG already points at $existing, not $GITHUB_SHA. Bump the bridge version instead of reusing the tag."
+              exit 1
+            fi
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" "$GITHUB_SHA" -m "aa-desktop-bridge $VERSION"
+            git push origin "$TAG"
+          fi
       - name: Publish to PyPI
         if: github.event_name == 'push' || inputs.dry_run == false
         uses: pypa/gh-action-pypi-publish@release/v1
