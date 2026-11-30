@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { IntelAlt, LauncherLink, ModuleView, ServerView, SessionView, WatchView } from "../lib/api";
   import { api } from "../lib/api";
+  import { altBadges } from "../lib/alt-status";
   import { eachKey } from "../lib/each-key";
   import { followNav } from "../lib/navigate";
   import { routeTitle, type Route } from "../lib/routes";
@@ -19,6 +20,7 @@
     onadmin,
     onstatus,
     onopen,
+    onfocusalt,
   }: {
     server: ServerView | null;
     session: SessionView | null;
@@ -33,10 +35,12 @@
     onadmin: () => void;
     onstatus: () => void;
     onopen: (id: string) => void;
+    onfocusalt?: (alt: IntelAlt) => void;
   } = $props();
 
   const hasPilot = $derived(modules.some((module) => module.id === "pilotstats"));
   let portraits = $state<Record<string, string>>({});
+  let portraitFailed = $state<Record<string, boolean>>({});
   const canAdmin = $derived(Boolean(session?.signedIn && (session.isStaff || session.isSuperuser)));
 
   const webOnly = $derived(
@@ -61,6 +65,36 @@
 
   function itemClass(id: Route): string {
     return current(id) ? "nav-item current" : "nav-item";
+  }
+
+  function portraitId(alt: IntelAlt): number | null {
+    if (alt.characterId) {
+      return alt.characterId;
+    }
+    const match = session?.characters.find(
+      (character) => character.characterName.toLowerCase() === alt.name.toLowerCase(),
+    );
+    return match?.characterId ?? null;
+  }
+
+  function initials(name: string): string {
+    return name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part.slice(0, 1))
+      .join("")
+      .toUpperCase();
+  }
+
+  function age(at: number | null | undefined): string {
+    if (!at) {
+      return "no local update yet";
+    }
+    const seconds = Math.max(0, Math.floor(Date.now() / 1000) - at);
+    if (seconds < 60) {
+      return `log ${seconds}s ago`;
+    }
+    return `log ${Math.floor(seconds / 60)}m ago`;
   }
 
   $effect(() => {
@@ -176,18 +210,30 @@
       <p class="web-note">No alts in local yet.</p>
     {:else}
       {#each alts as alt, index (eachKey(alt.name, index))}
-        <div class="alt">
-          {#if alt.characterId && portraits[alt.name]}
-            <img class="portrait" src={portraits[alt.name]} alt="" width="28" height="28" />
+        <button type="button" class="alt" class:active-alt={alt.active} onclick={() => onfocusalt?.(alt)} title={age(alt.updatedAt)}>
+          {#if portraitId(alt) && !portraitFailed[alt.name]}
+            <img
+              class="portrait"
+              class:online={alt.online}
+              src={portraits[alt.name] || `https://images.evetech.net/characters/${portraitId(alt)}/portrait?size=64`}
+              alt=""
+              width="28"
+              height="28"
+              onerror={() => (portraitFailed = { ...portraitFailed, [alt.name]: true })}
+            />
           {:else}
-            <span class="portrait empty"></span>
+            <span class="portrait initials" class:online={alt.online}>{initials(alt.name)}</span>
           {/if}
           <span>
-            <span class="alt-name">{alt.name}</span>
-            <span class="web-note">{alt.systemName || "unknown"}{alt.ship ? ` · ${alt.ship}` : ""}</span>
+            <span class="alt-name">{alt.name}{#if alt.active} <span class="badge">Active</span>{/if}</span>
+            <span class="web-note">{alt.located === false ? "unknown" : alt.systemName || "unknown"}{alt.ship ? ` · ${alt.ship}` : ""} · {age(alt.updatedAt)}</span>
           </span>
-          <span class="jump-badge" class:safe={alt.safe}>{alt.safe ? "Safe" : `${alt.jumps}j`}</span>
-        </div>
+          <span class="alt-status">
+            {#each altBadges(alt) as badge, index (eachKey(badge, index))}
+              <span class="status" class:hostile={badge.startsWith("Hostile") || badge.endsWith("hostile")} class:you={badge === "You"} class:unknown={badge === "Unknown"} title={badge.endsWith("hostile") || badge.startsWith("Hostile") ? "Jumps to the nearest recent hostile report" : "Distance from the active character"}>{badge}</span>
+            {/each}
+          </span>
+        </button>
       {/each}
     {/if}
   </div>

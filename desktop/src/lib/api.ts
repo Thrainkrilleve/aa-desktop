@@ -259,6 +259,12 @@ export type IntelAlt = {
   ship: string | null;
   jumps: number | null;
   safe: boolean;
+  active?: boolean;
+  fromYou?: number | null;
+  hostileJumps?: number | null;
+  located?: boolean;
+  updatedAt?: number | null;
+  online?: boolean;
 };
 
 export type TickerRow = {
@@ -268,7 +274,10 @@ export type TickerRow = {
   detail: string;
   at: number;
   clear: boolean;
+  history?: boolean;
 };
+
+export type ChannelWatch = { name: string; watch: boolean; alert: boolean };
 
 export type AlertRules = {
   maxJumps: number;
@@ -277,6 +286,7 @@ export type AlertRules = {
   cyno: boolean;
   sound: boolean;
   notify: boolean;
+  channels?: ChannelWatch[];
 };
 
 export type IntelSnapshot = {

@@ -74,6 +74,7 @@
   let restoreEpoch = 0;
   let watch = $state<WatchView | null>(null);
   let route = $state<Route>("dashboard");
+  let focusAlt = $state<IntelAlt | null>(null);
   let flyOnly = $state(typeof window !== "undefined" && new URLSearchParams(window.location.search).get("fly") === "1");
   let hudOpen = $state(false);
   let nextHop = $state("");
@@ -232,6 +233,9 @@
       }),
       listen<TickerRow[]>("intel-ticker", (event) => {
         ticker = event.payload;
+      }),
+      listen<AlertRules>("intel-rules", (event) => {
+        intelRules = event.payload;
       }),
       listen<IntelAlert>("intel-alert", (event) => {
         alertText = `${event.payload.jumps}j ${event.payload.system} · ${event.payload.detail}`;
@@ -592,6 +596,10 @@
     }}
     onadmin={openAdmin}
     onstatus={openStatus}
+    onfocusalt={(alt) => {
+      focusAlt = alt;
+      route = followNav("intel");
+    }}
     onopen={async (id) => {
       error = "";
       try {
@@ -692,6 +700,7 @@
             hudRegion = region;
           }
         }}
+        focusRequest={focusAlt}
       />
     {:else if route === "local"}
       <LocalScan alts={intelAlts} />

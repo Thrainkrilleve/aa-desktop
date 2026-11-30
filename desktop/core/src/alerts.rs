@@ -17,6 +17,18 @@ pub struct AlertRules {
     pub cyno: bool,
     pub sound: bool,
     pub notify: bool,
+    /// Intel channels the pilot has seen. New ones are watched, but silent
+    /// until Alert is turned on. Gamelogs and Local are never channels.
+    #[serde(default)]
+    pub channels: Vec<ChannelWatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelWatch {
+    pub name: String,
+    pub watch: bool,
+    pub alert: bool,
 }
 
 impl Default for AlertRules {
@@ -28,6 +40,7 @@ impl Default for AlertRules {
             cyno: true,
             sound: true,
             notify: true,
+            channels: Vec::new(),
         }
     }
 }

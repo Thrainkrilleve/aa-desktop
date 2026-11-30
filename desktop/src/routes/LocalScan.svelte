@@ -126,13 +126,19 @@
   }
 
   function onPaste(event: ClipboardEvent) {
-    const text = event.clipboardData?.getData("text") ?? "";
-    if (!text) {
+    const text = event.clipboardData?.getData("text") || event.clipboardData?.getData("text/plain") || "";
+    if (text.trim()) {
+      event.preventDefault();
+      draft = text;
+      void submit(text);
       return;
     }
-    event.preventDefault();
-    draft = text;
-    void submit(text);
+    // WebView2 often leaves clipboardData empty and inserts the text itself.
+    setTimeout(() => {
+      if (draft.trim()) {
+        void submit(draft);
+      }
+    }, 0);
   }
 
   function groups(rows: PilotAffiliation[]): { label: string; rows: PilotAffiliation[] }[] {
@@ -152,6 +158,7 @@
   <p class="muted">Paste an EVE D-scan or local list. Nothing is read from memory. Clipboard watch stays off until you turn it on.</p>
   <div class="row">
     <button type="button" class="primary" onclick={pasteNow}>Paste</button>
+    <button type="button" onclick={() => draft.trim() && submit(draft)}>Analyze</button>
     <button type="button" class:current={watching} aria-pressed={watching} onclick={toggleWatch}>
       {watching ? "Clipboard watch on" : "Clipboard watch"}
     </button>

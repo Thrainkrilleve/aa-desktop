@@ -714,6 +714,41 @@ label {
   gap: 0.4rem;
   align-items: center;
   margin: 0.3rem 0;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  border: 1px solid transparent;
+  font: inherit;
+}
+
+.alt.active-alt {
+  border-color: #38bdf8;
+  border-radius: 8px;
+}
+
+.alt-status {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.1rem;
+  font: 0.75rem "Segoe UI", sans-serif;
+}
+
+.status.hostile { color: #ef4444; }
+.status.you { color: #38bdf8; }
+.status.unknown { color: #9aabbe; }
+
+.portrait.initials {
+  display: grid;
+  place-items: center;
+  font-size: 0.65rem;
+  color: #e7edf5;
+}
+
+.portrait.initials.online {
+  box-shadow: 0 0 0 2px #22c55e;
 }
 
 .portrait {

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
 
@@ -159,9 +159,37 @@ pub fn spawn(app: AppHandle, state: Arc<IntelState>) {
                     Vec::new()
                 });
             let snapshot = state.snapshot();
-            let _ = app.emit("intel-health", &snapshot.health);
-            let _ = app.emit("intel-alts", &snapshot.alts);
-            let _ = app.emit("intel-ticker", &snapshot.ticker);
+            let fingerprint = format!(
+                "{}|{}|{}|{}|{}",
+                snapshot.health.state,
+                snapshot
+                    .alts
+                    .iter()
+                    .map(|alt| {
+                        format!(
+                            "{}:{}:{}:{}:{}",
+                            alt.name, alt.system_name, alt.active, alt.located, alt.online
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(","),
+                snapshot
+                    .ticker
+                    .iter()
+                    .map(|row| row.id)
+                    .fold(0u64, |acc, id| acc.wrapping_add(id)),
+                snapshot.ticker.len(),
+                snapshot.rules.channels.len()
+            );
+            let mut last = last_intel();
+            let changed = last.as_deref() != Some(fingerprint.as_str());
+            if changed {
+                *last = Some(fingerprint);
+                let _ = app.emit("intel-health", &snapshot.health);
+                let _ = app.emit("intel-alts", &snapshot.alts);
+                let _ = app.emit("intel-ticker", &snapshot.ticker);
+                let _ = app.emit("intel-rules", &snapshot.rules);
+            }
             for alert in alerts {
                 let _ = app.emit("intel-alert", &alert);
                 if alert.notify {
@@ -171,6 +199,13 @@ pub fn spawn(app: AppHandle, state: Arc<IntelState>) {
             let _ = rx.recv_timeout(Duration::from_millis(500));
         }
     });
+}
+
+fn last_intel() -> std::sync::MutexGuard<'static, Option<String>> {
+    static LAST: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    LAST.get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
 }
 
 fn os_notify(alert: &Alert) {

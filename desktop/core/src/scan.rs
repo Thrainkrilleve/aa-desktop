@@ -44,9 +44,10 @@ pub struct DscanReport {
 }
 
 pub fn classify(text: &str) -> ScanKind {
+    let cleaned = normalize(text);
     let mut dscan = 0;
     let mut names = 0;
-    for line in text.lines() {
+    for line in cleaned.lines() {
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -67,8 +68,9 @@ pub fn classify(text: &str) -> ScanKind {
 }
 
 pub fn parse_dscan(text: &str) -> DscanReport {
+    let cleaned = normalize(text);
     let mut hits = Vec::new();
-    for line in text.lines() {
+    for line in cleaned.lines() {
         if let Some(hit) = parse_dscan_line(line.trim()) {
             hits.push(hit);
         }
@@ -100,8 +102,9 @@ pub fn parse_dscan(text: &str) -> DscanReport {
 }
 
 pub fn parse_local(text: &str) -> Vec<String> {
+    let cleaned = normalize(text);
     let mut names = Vec::new();
-    for line in text.lines() {
+    for line in cleaned.lines() {
         let Some(name) = local_name(line.trim()) else {
             continue;
         };
@@ -154,15 +157,31 @@ pub fn ship_class(group: &str) -> &'static str {
     }
 }
 
+fn normalize(text: &str) -> String {
+    text.replace('\u{00a0}', " ").replace('\r', "")
+}
+
 fn parse_dscan_line(line: &str) -> Option<DscanHit> {
     if !line.contains('\t') {
         return None;
     }
-    let mut parts = line.split('\t').map(str::trim);
-    let type_id: i64 = parts.next()?.parse().ok()?;
-    let name = parts.next()?.to_string();
-    let group = parts.next()?.to_string();
-    let distance = parts.next().unwrap_or("");
+    let parts: Vec<&str> = line
+        .split('\t')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    let (type_id, name, group, distance) = if parts.len() >= 4 && parts[0].parse::<i64>().is_ok() {
+        (
+            parts[0].parse().ok()?,
+            parts[1].to_string(),
+            parts[2].to_string(),
+            parts[3],
+        )
+    } else if parts.len() >= 3 && parts[0].parse::<i64>().is_err() {
+        (0, parts[0].to_string(), parts[1].to_string(), parts[2])
+    } else {
+        return None;
+    };
     if name.is_empty() || group.is_empty() {
         return None;
     }
@@ -290,5 +309,29 @@ mod tests {
         );
         assert_eq!(classify("   \n"), ScanKind::Unknown);
         assert!(parse_local(SAMPLE).is_empty());
+    }
+
+    #[test]
+    fn eve_clipboard_text_keeps_crlf_nbsp_and_optional_ids() {
+        let dscan = "Merlin\u{00a0}\tFrigate\t45 km\r\nCapsule\tCapsule\t-\r\n603\tRifter\tFrigate\t12 AU\r\n";
+        assert_eq!(classify(dscan), ScanKind::Dscan);
+        let report = parse_dscan(dscan);
+        assert_eq!(report.hits.len(), 3);
+        assert!(report
+            .hits
+            .iter()
+            .any(|hit| hit.name == "Merlin" && hit.on_grid));
+        assert!(report.hits.iter().any(|hit| hit.name == "Merlin"));
+        assert!(report
+            .hits
+            .iter()
+            .any(|hit| hit.name == "Capsule" && hit.distance_m.is_none()));
+        assert!(report
+            .hits
+            .iter()
+            .any(|hit| hit.name == "Rifter" && !hit.on_grid));
+        let local = "Example Pilot\r\nExample\u{00a0}Pilot\r\nOther Pilot\r\n";
+        assert_eq!(classify(local), ScanKind::Local);
+        assert_eq!(parse_local(local).len(), 2);
     }
 }
