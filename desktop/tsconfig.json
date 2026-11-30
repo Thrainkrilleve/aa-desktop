@@ -8,6 +8,7 @@
     "useDefineForClassFields": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
+    "resolveJsonModule": true,
     "skipLibCheck": true,
     "types": ["svelte"]
   },

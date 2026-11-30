@@ -260,6 +260,26 @@ input[type="url"] {
   align-items: center;
 }
 
+.telemetry-version {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #9aabbe;
+  font-size: 0.82rem;
+}
+
+.telemetry-version:hover {
+  color: #e7edf5;
+}
+
+.update-pip {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6ea8fe;
+}
+
 button.tiny {
   padding: 0.1rem 0.45rem;
   font-size: 0.78rem;
