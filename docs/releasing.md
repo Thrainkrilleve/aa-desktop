@@ -1,6 +1,6 @@
 # Releasing AA Desktop
 
-The desktop app version is `0.6.0`. The same number is in `desktop/src-tauri/tauri.conf.json`, `desktop/src-tauri/Cargo.toml`, and `desktop/package.json`. A release tag is `v` plus that version (`v0.6.0`). The bridge package in `bridge/pyproject.toml` is `0.3.1` (`bridge-v0.3.1`).
+The desktop app version is `0.7.0`. The same number is in `desktop/src-tauri/tauri.conf.json`, `desktop/src-tauri/Cargo.toml`, and `desktop/package.json`. A release tag is `v` plus that version (`v0.7.0`). The bridge package in `bridge/pyproject.toml` is `0.3.1` (`bridge-v0.3.1`).
 
 `.github/workflows/release.yml` builds the Windows NSIS installer, the Linux AppImage and `.deb`, and the macOS app and `.dmg`, signs the updater files, writes `latest.json`, and publishes a GitHub Release on this repository. Start it from the Actions tab, or by pushing a `v*` tag. Installed copies look for:
 
@@ -39,7 +39,7 @@ On the `release` environment (Settings → Environments):
 
 The primary path does not need a tag on your machine.
 
-1. Set the release version (this release is `0.6.0`) in the three files above, and refresh `desktop/Cargo.lock` and `desktop/package-lock.json` so they match. Bump `bridge/pyproject.toml` when the bridge itself changes. It is `0.3.1` for this release.
+1. Set the release version (this release is `0.7.0`) in the three files above, and refresh `desktop/Cargo.lock` and `desktop/package-lock.json` so they match. Bump `bridge/pyproject.toml` when the bridge itself changes. It is `0.3.1` for this release.
 2. Add a `## [X.Y.Z]` section to `CHANGELOG.md` for that version. The release workflow copies it into the GitHub Release and into `latest.json` notes, which the in-app updater shows. If the section is missing, the annotated tag message is used instead. Merge that to `main`.
 3. Open Actions → **Release** → **Run workflow**, and leave the branch set to `main`.
 4. Approve the `release` environment run.
@@ -53,8 +53,8 @@ The app downloads an update only after someone clicks **Update & Restart**, and 
 Pushing the tag yourself still works. The tag has to be `v` plus the version in the three desktop files.
 
 ```bash
-git tag -a v0.6.0 -m "Release notes for this version."
-git push origin v0.6.0
+git tag -a v0.7.0 -m "Release notes for this version."
+git push origin v0.7.0
 ```
 
 Approve the same `release` environment run.

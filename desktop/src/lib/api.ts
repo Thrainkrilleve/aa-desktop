@@ -224,11 +224,14 @@ export const api = {
   intelPortrait: (characterId: number) => call<string | null>("intel_portrait", { characterId }),
   intelBridges: (edit?: BridgeEdit | null) => call<AnsiblexBridge[]>("intel_bridges", { edit: edit ?? null }),
   intelSyncBridges: () => call<BridgeSync>("intel_sync_bridges"),
-  intelPlan: (origin: string, destination: string, mode: string) =>
-    call<RoutePlan>("intel_plan", { request: { origin, destination, mode } }),
+  intelPlan: (origin: string, destination: string, mode: string, avoid: string[] = []) =>
+    call<RoutePlan>("intel_plan", { request: { origin, destination, mode, avoid } }),
   intelSystem: (systemId: number) => call<SystemCard | null>("intel_system", { systemId }),
   intelActivity: () => call<ActivityView>("intel_activity"),
+  intelOverlay: () => call<OverlayView>("intel_overlay"),
+  intelSchematic: (region: string) => call<Schematic>("intel_schematic", { region }),
   intelOpenZkill: (systemId: number) => call<void>("intel_open_zkill", { systemId }),
+  intelOpenDotlan: (systemId: number) => call<void>("intel_open_dotlan", { systemId }),
   intelWormholes: (edit?: WormholeEdit | null) => call<WormholeView>("intel_wormholes", { edit: edit ?? null }),
   scanParse: (text: string) => call<ScanCapture>("scan_parse", { text }),
   scanWatch: (enabled: boolean) => call<boolean>("scan_watch", { enabled }),
@@ -291,6 +294,10 @@ export type MapPoint = {
   security: number;
   x: number;
   y: number;
+  lyX?: number;
+  lyY?: number;
+  lyZ?: number;
+  station?: boolean;
 };
 
 export type MapChart = {
@@ -338,11 +345,42 @@ export type KillCount = {
   systemId: number;
   ships: number;
   pods: number;
+  npc?: number;
 };
+
+export type JumpCount = { systemId: number; jumps: number };
+export type SovRow = { systemId: number; holderId: number; hue: number };
 
 export type ActivityView = {
   counts: KillCount[];
   error: string | null;
+};
+
+export type OverlayView = {
+  kills: KillCount[];
+  jumps: JumpCount[];
+  sovereignty: SovRow[];
+  error: string | null;
+};
+
+export type SchematicCard = {
+  id: number;
+  name: string;
+  region: string;
+  security: number;
+  col: number;
+  row: number;
+  stub: boolean;
+  exitRegion: string;
+  station: boolean;
+};
+
+export type SchematicLink = { fromId: number; toId: number; bridge: boolean };
+
+export type Schematic = {
+  region: string;
+  cards: SchematicCard[];
+  links: SchematicLink[];
 };
 
 export type WormholeEdit = {

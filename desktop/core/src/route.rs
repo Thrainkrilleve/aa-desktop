@@ -222,6 +222,20 @@ pub fn plan_route(
     bridges: &[AnsiblexBridge],
     hostile: &[u32],
 ) -> RoutePlan {
+    plan_avoiding(map, origin, destination, mode, bridges, hostile, &[])
+}
+
+/// `avoided` systems are not entered. The destination is still allowed, so a
+/// pilot can avoid a system and later set it as the goal.
+pub fn plan_avoiding(
+    map: &Map,
+    origin: u32,
+    destination: u32,
+    mode: RouteMode,
+    bridges: &[AnsiblexBridge],
+    hostile: &[u32],
+    avoided: &[u32],
+) -> RoutePlan {
     let Some(start) = map.slot(origin) else {
         return empty("the origin system is not on the map");
     };
@@ -229,6 +243,7 @@ pub fn plan_route(
         return empty("the destination system is not on the map");
     };
     let hostile: HashSet<u32> = hostile.iter().copied().collect();
+    let avoided: HashSet<u32> = avoided.iter().copied().collect();
     if start == goal {
         return RoutePlan {
             jumps: 0,
@@ -275,6 +290,10 @@ pub fn plan_route(
         steps.extend(extra[node].iter().copied());
         for (next, bridge) in steps {
             let next = next as usize;
+            let next_id = map.systems()[next].id;
+            if avoided.contains(&next_id) && next != goal {
+                continue;
+            }
             let step = enter_cost(map, next, mode, &hostile).max(1);
             let total = cost.saturating_add(step);
             if total < best[next] {
@@ -510,6 +529,30 @@ mod tests {
         assert!(avoided.hops.last().unwrap().hostile);
         let clear = plan_route(map, jita, perimeter, RouteMode::AvoidHostile, &[], &[]);
         assert_eq!(clear.jumps, shortest_jumps(map, jita, perimeter));
+    }
+
+    #[test]
+    fn an_avoided_system_is_left_off_the_route_unless_it_is_the_destination() {
+        let map = Map::load();
+        let jita = map.get_name("Jita").unwrap().id;
+        let amarr = map.get_name("Amarr").unwrap().id;
+        let perimeter = map.get_name("Perimeter").unwrap().id;
+        let planned = plan_route(map, jita, amarr, RouteMode::Shortest, &[], &[]);
+        let blocked = planned.hops[1].system_id;
+        let around = plan_avoiding(map, jita, amarr, RouteMode::Shortest, &[], &[], &[blocked]);
+        assert!(around.error.is_none(), "{:?}", around.error);
+        assert!(around.hops.iter().all(|hop| hop.system_id != blocked));
+        assert_eq!(around.hops.last().unwrap().system_id, amarr);
+        let still = plan_avoiding(
+            map,
+            jita,
+            perimeter,
+            RouteMode::Shortest,
+            &[],
+            &[],
+            &[perimeter],
+        );
+        assert_eq!(still.hops.last().unwrap().system_id, perimeter);
     }
 
     fn shortest_jumps(map: &Map, from: u32, to: u32) -> u16 {

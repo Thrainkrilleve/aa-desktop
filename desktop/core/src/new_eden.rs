@@ -18,6 +18,11 @@ pub struct MapPoint {
     pub security: f32,
     pub x: f32,
     pub y: f32,
+    /// EVE universe position in light-years. Jump range uses these, not the flat map.
+    pub ly_x: f32,
+    pub ly_y: f32,
+    pub ly_z: f32,
+    pub station: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -27,7 +32,11 @@ pub struct MapChart {
 }
 
 const MAGIC: &[u8] = b"NED1";
+const LY_MAGIC: &[u8] = b"LY01";
 const TABLE: &[u8] = include_bytes!("../data/new_eden.bin");
+/// Light-year positions for the same systems, in table order.
+/// One light-year is 9,460,730,472,580,800 meters on the public star chart.
+const LIGHT_YEARS: &[u8] = include_bytes!("../data/light_years.bin");
 
 #[derive(Debug, Clone)]
 pub struct System {
@@ -38,6 +47,10 @@ pub struct System {
     pub security: f32,
     pub x: f32,
     pub y: f32,
+    pub ly_x: f32,
+    pub ly_y: f32,
+    pub ly_z: f32,
+    pub station: bool,
     neighbors: Vec<u32>,
 }
 
@@ -52,7 +65,12 @@ pub struct Map {
 impl Map {
     pub fn load() -> &'static Map {
         static MAP: OnceLock<Map> = OnceLock::new();
-        MAP.get_or_init(|| Map::parse(TABLE).expect("bundled New Eden table"))
+        MAP.get_or_init(|| {
+            let mut map = Map::parse(TABLE).expect("bundled New Eden table");
+            map.apply_light_years(LIGHT_YEARS)
+                .expect("bundled light-year table");
+            map
+        })
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Map, String> {
@@ -82,6 +100,10 @@ impl Map {
                 security,
                 x,
                 y,
+                ly_x: 0.0,
+                ly_y: 0.0,
+                ly_z: 0.0,
+                station: false,
                 neighbors: Vec::new(),
             });
         }
@@ -113,6 +135,32 @@ impl Map {
         })
     }
 
+    fn apply_light_years(&mut self, bytes: &[u8]) -> Result<(), String> {
+        if bytes.len() < 8 || &bytes[..4] != LY_MAGIC {
+            return Err("not a light-year table".into());
+        }
+        let count = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        if count != self.systems.len() {
+            return Err("light-year table does not match the map".into());
+        }
+        let mut cursor = 8;
+        for system in &mut self.systems {
+            let id = read_u32(bytes, &mut cursor)?;
+            if id != system.id {
+                return Err("light-year table is out of order".into());
+            }
+            system.ly_x = read_f32(bytes, &mut cursor)?;
+            system.ly_y = read_f32(bytes, &mut cursor)?;
+            system.ly_z = read_f32(bytes, &mut cursor)?;
+            let flags = read_u32(bytes, &mut cursor)?;
+            system.station = flags & 1 == 1;
+        }
+        if cursor != bytes.len() {
+            return Err("light-year table has trailing bytes".into());
+        }
+        Ok(())
+    }
+
     pub fn len(&self) -> usize {
         self.systems.len()
     }
@@ -141,6 +189,10 @@ impl Map {
                     security: system.security,
                     x: system.x,
                     y: system.y,
+                    ly_x: system.ly_x,
+                    ly_y: system.ly_y,
+                    ly_z: system.ly_z,
+                    station: system.station,
                 })
                 .collect(),
             links,

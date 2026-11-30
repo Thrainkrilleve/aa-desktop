@@ -2,12 +2,13 @@
 //! the scan, emits events, and shows an OS notification when a rule matches.
 
 use aa_desktop_core::{
-    chain_endpoint, chain_token, clear_chain_token, default_log_root, fetch_chains,
-    fetch_system_kills, interpret_kills, merge_bridges, parse_bridges, plan_route,
-    portraits_data_url, remove_bridge, replace_esi_bridges, set_chain_token, zkill_system_url,
-    ActivityCache, ActivityView, Alert, AlertRules, AltView, AnsiblexBridge, App, IntelHealth,
-    IntelHub, Map, MapChart, OsKeychain, RouteMode, RoutePlan, TickerRow, WormholeConfig,
-    WormholeJump,
+    chain_endpoint, chain_token, clear_chain_token, default_log_root, dotlan_system_url,
+    fetch_chains, fetch_sovereignty, fetch_system_jumps, fetch_system_kills, interpret_jumps,
+    interpret_kills, interpret_sovereignty, layout_region, merge_bridges, parse_bridges,
+    plan_avoiding, portraits_data_url, remove_bridge, replace_esi_bridges, set_chain_token,
+    zkill_system_url, ActivityCache, ActivityView, Alert, AlertRules, AltView, AnsiblexBridge, App,
+    IntelHealth, IntelHub, JumpCache, JumpCount, Map, MapChart, OsKeychain, RouteMode, RoutePlan,
+    Schematic, SovCache, SovSystem, TickerRow, WormholeConfig, WormholeJump,
 };
 use notify::Watcher;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,8 @@ pub struct IntelState {
     bridges: Mutex<Vec<AnsiblexBridge>>,
     wormhole: Mutex<WormholeConfig>,
     activity: Mutex<ActivityCache>,
+    jumps: Mutex<JumpCache>,
+    sovereignty: Mutex<SovCache>,
     portraits: PathBuf,
     settings: PathBuf,
 }
@@ -61,6 +64,8 @@ impl IntelState {
             bridges: Mutex::new(bridges),
             wormhole: Mutex::new(wormhole),
             activity: Mutex::new(ActivityCache::new()),
+            jumps: Mutex::new(JumpCache::new()),
+            sovereignty: Mutex::new(SovCache::new()),
             portraits: data.join("portraits"),
             settings,
         }
@@ -251,6 +256,8 @@ pub struct PlanRequest {
     pub origin: String,
     pub destination: String,
     pub mode: String,
+    #[serde(default)]
+    pub avoid: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -414,13 +421,20 @@ pub fn intel_plan(state: State<'_, Arc<IntelState>>, request: PlanRequest) -> Ro
         .lock()
         .unwrap_or_else(|err| err.into_inner())
         .clone();
-    plan_route(
+    let avoided: Vec<u32> = request
+        .avoid
+        .iter()
+        .filter_map(|name| map.get_name(name.trim()).map(|system| system.id))
+        .filter(|id| *id != origin.id && *id != destination.id)
+        .collect();
+    plan_avoiding(
         map,
         origin.id,
         destination.id,
         RouteMode::parse(&request.mode),
         &bridges,
         &hostile,
+        &avoided,
     )
 }
 
@@ -499,6 +513,155 @@ pub async fn intel_activity(state: State<'_, Arc<IntelState>>) -> Result<Activit
             .store(view.counts.clone(), now);
     }
     Ok(view)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlayView {
+    pub kills: Vec<aa_desktop_core::KillCount>,
+    pub jumps: Vec<JumpCount>,
+    pub sovereignty: Vec<SovSystem>,
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+pub async fn intel_overlay(state: State<'_, Arc<IntelState>>) -> Result<OverlayView, CmdError> {
+    let now = Instant::now();
+    let kills = if state
+        .activity
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .fresh(now)
+    {
+        state
+            .activity
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .view()
+            .counts
+    } else {
+        let previous = state
+            .activity
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .view()
+            .counts;
+        let view = match fetch_system_kills().await {
+            Ok(body) => interpret_kills(200, &body, &previous),
+            Err(status) => interpret_kills(status, b"", &previous),
+        };
+        if view.error.is_none() {
+            state
+                .activity
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .store(view.counts.clone(), now);
+        }
+        view.counts
+    };
+    let (jumps, jump_error) = if state
+        .jumps
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .fresh(now)
+    {
+        (
+            state
+                .jumps
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .rows(),
+            None,
+        )
+    } else {
+        let previous = state
+            .jumps
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .rows();
+        let (rows, error) = match fetch_system_jumps().await {
+            Ok(body) => interpret_jumps(200, &body, &previous),
+            Err(status) => interpret_jumps(status, b"", &previous),
+        };
+        if error.is_none() {
+            state
+                .jumps
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .store(rows.clone(), now);
+        }
+        (rows, error)
+    };
+    let (sovereignty, sov_error) = if state
+        .sovereignty
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .fresh(now)
+    {
+        (
+            state
+                .sovereignty
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .rows(),
+            None,
+        )
+    } else {
+        let previous = state
+            .sovereignty
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .rows();
+        let (rows, error) = match fetch_sovereignty().await {
+            Ok(body) => interpret_sovereignty(200, &body, &previous),
+            Err(status) => interpret_sovereignty(status, b"", &previous),
+        };
+        if error.is_none() {
+            state
+                .sovereignty
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .store(rows.clone(), now);
+        }
+        (rows, error)
+    };
+    let error = jump_error.or(sov_error);
+    Ok(OverlayView {
+        kills,
+        jumps,
+        sovereignty,
+        error,
+    })
+}
+
+#[tauri::command]
+pub fn intel_schematic(state: State<'_, Arc<IntelState>>, region: String) -> Schematic {
+    let bridges = state
+        .bridges
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .iter()
+        .map(|bridge| (bridge.from_id, bridge.to_id))
+        .collect::<Vec<_>>();
+    layout_region(Map::load(), region.trim(), &bridges)
+}
+
+#[tauri::command]
+pub fn intel_open_dotlan(system_id: u32) -> Result<(), CmdError> {
+    let map = Map::load();
+    let Some(system) = map.get_id(system_id) else {
+        return Err(CmdError {
+            message: "that system is not on the map".to_string(),
+        });
+    };
+    let Some(url) = dotlan_system_url(&system.name) else {
+        return Err(CmdError {
+            message: "that system has no DOTLAN page".to_string(),
+        });
+    };
+    open::that(url).map_err(|_| CmdError {
+        message: "could not open the system browser".to_string(),
+    })
 }
 
 #[tauri::command]

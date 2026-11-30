@@ -29,15 +29,19 @@ mod pilotstats;
 mod pkce;
 mod portraits;
 mod profiles;
+mod range;
 mod redact;
 mod route;
 mod scan;
+mod schematic;
 mod url_policy;
 mod watcher;
 mod wormhole;
 
 pub use activity::{
-    fetch_system_kills, interpret_kills, zkill_system_url, ActivityCache, ActivityView, KillCount,
+    dotlan_system_url, fetch_sovereignty, fetch_system_jumps, fetch_system_kills, interpret_jumps,
+    interpret_kills, interpret_sovereignty, zkill_system_url, ActivityCache, ActivityView,
+    JumpCache, JumpCount, KillCount, SovCache, SovSystem,
 };
 pub use alerts::{Alert, AlertRules};
 pub use app::{
@@ -60,11 +64,14 @@ pub use pilotstats::{
     call as pilotstats_call, site_page, PilotstatsCall, PilotstatsReply, READ_SCOPE,
 };
 pub use portraits::{cached_portrait, portrait_url, portraits_data_url, store_portrait};
+pub use range::systems_in_range;
 pub use route::{
-    merge_bridges, parse_bridges, parse_esi_bridge_report, plan_route, remove_bridge,
-    replace_esi_bridges, AnsiblexBridge, EsiBridgeReport, RouteHop, RouteMode, RoutePlan,
+    merge_bridges, parse_bridges, parse_esi_bridge_report, plan_avoiding, plan_route,
+    remove_bridge, replace_esi_bridges, AnsiblexBridge, EsiBridgeReport, RouteHop, RouteMode,
+    RoutePlan,
 };
 pub use scan::{classify, parse_dscan, parse_local, ship_class, DscanReport, ScanKind};
+pub use schematic::{layout_region, Schematic, SchematicCard, SchematicLink};
 pub use url_policy::ADMIN_PATH;
 pub use watcher::{GamelogWatcher, WatchState, WatchStatus, WatchView, SCAN_INTERVAL};
 pub use wormhole::{

@@ -47,8 +47,8 @@ def test_missing_version_is_an_error():
         table_version("[package]\nname = \"aa\"\n", "[package]")
 
 
-def test_repo_desktop_tag_matches_0_6_0():
-    assert check_desktop(ROOT, "v0.6.0") == "0.6.0"
+def test_repo_desktop_tag_matches_0_7_0():
+    assert check_desktop(ROOT, "v0.7.0") == "0.7.0"
     with pytest.raises(SystemExit, match="does not match"):
         check_desktop(ROOT, "v0.1.0")
 
