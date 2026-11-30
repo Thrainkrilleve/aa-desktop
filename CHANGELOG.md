@@ -5,6 +5,14 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-29
+
+### Fixed
+
+- Refresh tokens are stored as chunked UTF-8 secrets, so Windows Credential Manager's 2560-byte UTF-16 limit no longer drops a sign-in when the app quits.
+- Startup restores every saved server and refreshes it silently. A network blip keeps the saved token instead of signing the server out.
+- A rotated refresh token is written before the ID token or account check can fail, so the next launch still has a usable sign-in.
+
 ## [0.3.1] - 2026-11-29
 
 ### Added
