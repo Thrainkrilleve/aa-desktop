@@ -126,7 +126,13 @@ fn contains_term(hay: &str, term: &str) -> bool {
         if before && after {
             return true;
         }
-        from = at + 1;
+        // Advance one character, not one byte, so a failed match inside a
+        // multi-byte character does not slice the string in the middle.
+        from = hay[at..]
+            .chars()
+            .next()
+            .map(|ch| at + ch.len_utf8())
+            .unwrap_or(hay.len());
     }
     false
 }
@@ -154,11 +160,17 @@ fn hostile_count(lower: &str) -> u16 {
 }
 
 fn trim_detail(body: &str) -> String {
-    let mut text = body.trim().to_string();
-    if text.len() > 160 {
-        text.truncate(160);
+    let text = body.trim();
+    if text.len() <= 160 {
+        return text.to_string();
     }
-    text
+    // `String::truncate` panics unless the index is a char boundary. A bullet,
+    // em dash, or CJK character that straddles byte 160 used to abort the watcher.
+    let mut end = 160;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_string()
 }
 
 #[cfg(test)]
@@ -189,5 +201,29 @@ mod tests {
         let capital = parse_intel(map, "titan on Amarr gate");
         assert_eq!(capital[0].system, "Amarr");
         assert!(capital[0].capital);
+    }
+
+    #[test]
+    fn multibyte_lines_that_cross_the_trim_boundary_do_not_panic() {
+        let map = Map::load();
+        for mark in ["•", "—", "漢", "Я", "🚀"] {
+            let mut body = "Jita ".to_string();
+            while body.len() < 160 {
+                body.push('x');
+            }
+            let start = 160 - (mark.len() - 1);
+            body.truncate(start);
+            body.push_str(mark);
+            assert!(
+                !body.is_char_boundary(160),
+                "{mark} should straddle byte 160, len {}",
+                body.len()
+            );
+            let hits = parse_intel(map, &body);
+            assert_eq!(hits.len(), 1, "{mark}");
+            assert_eq!(hits[0].system, "Jita");
+            assert!(hits[0].detail.is_char_boundary(hits[0].detail.len()));
+            assert!(hits[0].detail.chars().count() > 0);
+        }
     }
 }

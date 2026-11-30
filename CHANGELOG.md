@@ -5,6 +5,13 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-29
+
+### Fixed
+
+- Intel lines with bullets, em dashes, or other multi-byte characters no longer crash the watcher when the detail is shortened.
+- A fault in the intel watcher no longer poisons its lock or aborts the app. The next scan continues.
+
 ## [0.4.0] - 2026-11-29
 
 ### Added
