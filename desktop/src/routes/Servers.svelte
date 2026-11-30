@@ -6,8 +6,12 @@
     type ServerPreview,
     type ServerView,
     type SessionView,
+    type SoundEdit,
+    type SoundPrefs,
     type UpdateView,
   } from "../lib/api";
+  import { eachKey } from "../lib/each-key";
+  import { TONES } from "../lib/sound-prefs";
 
   let {
     servers,
@@ -36,6 +40,10 @@
     ondiagnostics,
     ontestalert,
     onchooselogs,
+    sound = null,
+    onsound,
+    onpreview,
+    onpicksound,
     onshowadd,
   }: {
     servers: ServerView[];
@@ -64,6 +72,10 @@
     ondiagnostics: () => void;
     ontestalert: () => void;
     onchooselogs: () => void;
+    sound?: SoundPrefs | null;
+    onsound?: (edit: SoundEdit) => void;
+    onpreview?: (kind: "hostile" | "capital") => void;
+    onpicksound?: () => void;
     onshowadd: () => void;
   } = $props();
 
@@ -203,6 +215,37 @@
     <button onclick={onchooselogs}>Choose EVE logs folder</button>
     <button onclick={ontestalert}>Test Alert</button>
   </div>
+  {#if sound}
+    <label class="check">Volume
+      <input type="range" min="0" max="1" step="0.05" value={sound.volume} onchange={(event) => onsound?.({ volume: Number(event.currentTarget.value) })} />
+    </label>
+    <label class="check">Hostile sound
+      <select value={sound.hostile} onchange={(event) => onsound?.({ hostile: event.currentTarget.value })}>
+        {#each TONES as tone, index (eachKey(tone, index))}
+          <option value={tone} disabled={tone === "custom" && !sound.custom}>{tone}</option>
+        {/each}
+      </select>
+    </label>
+    <label class="check">Capital / cyno sound
+      <select value={sound.capital} onchange={(event) => onsound?.({ capital: event.currentTarget.value })}>
+        {#each TONES as tone, index (eachKey(`${tone}-capital`, index))}
+          <option value={tone} disabled={tone === "custom" && !sound.custom}>{tone}</option>
+        {/each}
+      </select>
+    </label>
+    <div class="row">
+      <button type="button" onclick={() => onpreview?.("hostile")}>Preview hostile</button>
+      <button type="button" onclick={() => onpreview?.("capital")}>Preview capital</button>
+      <button type="button" onclick={onpicksound}>Choose custom sound</button>
+    </div>
+    <div class="row">
+      <button type="button" onclick={() => onsound?.({ muteMinutes: 15 })}>Mute 15 min</button>
+      <button type="button" onclick={() => onsound?.({ muteMinutes: 30 })}>Mute 30 min</button>
+      <button type="button" onclick={() => onsound?.({ muteMinutes: 60 })}>Mute 60 min</button>
+      <button type="button" onclick={() => onsound?.({ muteMinutes: 0, muted: false })}>Clear mute</button>
+    </div>
+    <p class="muted">Ping, deep, and soft are generated tones in the app. A custom file is copied into app data and is not a web page.</p>
+  {/if}
 </section>
 
 <section class="card">

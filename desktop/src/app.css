@@ -776,3 +776,8 @@ input.jumps {
 .watcher {
   color: #38bdf8;
 }
+
+.muted-on {
+  color: #f59e0b;
+  font-weight: 650;
+}

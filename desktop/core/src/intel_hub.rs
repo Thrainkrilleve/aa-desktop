@@ -323,6 +323,7 @@ impl IntelHub {
             sound: self.rules.sound,
             notify: true,
             test: true,
+            tone: "hostile".to_string(),
         }
     }
 

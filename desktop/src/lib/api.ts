@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { SoundPrefs } from "./sound-prefs";
 
 export type ServerView = {
   id: string;
@@ -221,6 +222,9 @@ export const api = {
   intelSetRules: (rules: AlertRules) => call<IntelSnapshot>("intel_set_rules", { rules }),
   intelChooseFolder: () => call<IntelSnapshot>("intel_choose_folder"),
   intelTestAlert: () => call<IntelAlert>("intel_test_alert"),
+  intelSound: (edit?: SoundEdit | null) => call<SoundPrefs>("intel_sound", { edit: edit ?? null }),
+  intelPickSound: () => call<SoundPrefs>("intel_pick_sound"),
+  intelSoundClip: (id: string) => call<string>("intel_sound_clip", { id }),
   intelPortrait: (characterId: number) => call<string | null>("intel_portrait", { characterId }),
   intelBridges: (edit?: BridgeEdit | null) => call<AnsiblexBridge[]>("intel_bridges", { edit: edit ?? null }),
   intelSyncBridges: () => call<BridgeSync>("intel_sync_bridges"),
@@ -488,4 +492,15 @@ export type IntelAlert = {
   sound: boolean;
   notify: boolean;
   test: boolean;
+  tone?: string;
 };
+
+export type SoundEdit = {
+  muted?: boolean | null;
+  muteMinutes?: number | null;
+  volume?: number | null;
+  hostile?: string | null;
+  capital?: string | null;
+};
+
+export type { SoundPrefs };

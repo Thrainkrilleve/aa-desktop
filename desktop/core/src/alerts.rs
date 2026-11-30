@@ -55,6 +55,13 @@ pub struct Alert {
     pub sound: bool,
     pub notify: bool,
     pub test: bool,
+    /// Built-in tone id, or `custom` for the file in app data.
+    #[serde(default = "default_tone")]
+    pub tone: String,
+}
+
+fn default_tone() -> String {
+    "ping".to_string()
 }
 
 pub fn evaluate(map: &Map, alts: &[u32], rules: &AlertRules, hit: &IntelHit) -> Option<Alert> {
@@ -80,6 +87,11 @@ pub fn evaluate(map: &Map, alts: &[u32], rules: &AlertRules, hit: &IntelHit) -> 
         sound: rules.sound,
         notify: rules.notify,
         test: false,
+        tone: if hit.capital || hit.cyno {
+            "capital".to_string()
+        } else {
+            "hostile".to_string()
+        },
     })
 }
 

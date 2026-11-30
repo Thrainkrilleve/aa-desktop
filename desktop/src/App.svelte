@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { beep } from "./lib/beep";
+  import { playClip, toneFor, type SoundPrefs } from "./lib/sound-prefs";
   import { followNav, showsIntelDeck } from "./lib/navigate";
   import { keepSession, restoreOnLaunch, shouldLoadServerInfo } from "./lib/restore";
   import {
@@ -15,6 +16,7 @@
     type ServerView,
     type SessionView,
     type AlertRules,
+    type SoundEdit,
     type IntelAlert,
     type IntelAlt,
     type IntelHealth,
@@ -75,6 +77,7 @@
   let watch = $state<WatchView | null>(null);
   let route = $state<Route>("dashboard");
   let focusAlt = $state<IntelAlt | null>(null);
+  let sound = $state<SoundPrefs | null>(null);
   let flyOnly = $state(typeof window !== "undefined" && new URLSearchParams(window.location.search).get("fly") === "1");
   let hudOpen = $state(false);
   let nextHop = $state("");
@@ -224,6 +227,16 @@
       }
     })();
     void api.intelSnapshot().then(applyIntel).catch(() => {});
+    void api.intelSound().then((prefs) => {
+      sound = prefs;
+    }).catch(() => {});
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "m") {
+        event.preventDefault();
+        void updateSound({ muted: !(sound?.muted ?? false) });
+      }
+    };
+    window.addEventListener("keydown", onKey);
     void Promise.all([
       listen<IntelHealth>("intel-health", (event) => {
         intelHealth = event.payload;
@@ -237,10 +250,13 @@
       listen<AlertRules>("intel-rules", (event) => {
         intelRules = event.payload;
       }),
+      listen<SoundPrefs>("alert-sound", (event) => {
+        sound = event.payload;
+      }),
       listen<IntelAlert>("intel-alert", (event) => {
         alertText = `${event.payload.jumps}j ${event.payload.system} · ${event.payload.detail}`;
         if (event.payload.sound) {
-          beep();
+          void playTone(event.payload.tone || "ping");
         }
       }),
       listen("hud-closed", () => {
@@ -259,6 +275,7 @@
     });
     return () => {
       media.removeEventListener("change", applyWidth);
+      window.removeEventListener("keydown", onKey);
       for (const stop of unlistens) {
         stop();
       }
@@ -270,6 +287,38 @@
     intelAlts = snapshot.alts;
     ticker = snapshot.ticker;
     intelRules = snapshot.rules;
+  }
+
+  async function updateSound(edit: SoundEdit) {
+    try {
+      sound = await api.intelSound(edit);
+    } catch (caught) {
+      fail(caught);
+    }
+  }
+
+  async function playTone(id: string) {
+    try {
+      const url = await api.intelSoundClip(id);
+      await playClip(url, sound?.volume ?? 0.6);
+    } catch {
+      beep();
+    }
+  }
+
+  async function previewSound(kind: "hostile" | "capital") {
+    if (!sound) {
+      return;
+    }
+    await playTone(toneFor(kind, sound));
+  }
+
+  async function pickSound() {
+    try {
+      sound = await api.intelPickSound();
+    } catch (caught) {
+      fail(caught);
+    }
   }
 
   async function saveRules(next: AlertRules) {
@@ -286,7 +335,7 @@
       const alert = await api.intelTestAlert();
       alertText = `${alert.jumps}j ${alert.system} · ${alert.detail}`;
       if (alert.sound) {
-        beep();
+        void playTone(alert.tone || "ping");
       }
     } catch (caught) {
       fail(caught);
@@ -756,6 +805,10 @@
         ondiagnostics={copyDiagnostics}
         ontestalert={testAlert}
         onchooselogs={chooseLogs}
+        {sound}
+        onsound={(edit) => void updateSound(edit)}
+        onpreview={(kind) => void previewSound(kind)}
+        onpicksound={() => void pickSound()}
         onshowadd={() => {
           showAdd = true;
           preview = null;
@@ -783,6 +836,9 @@
     }}
     onhud={toggleHud}
     hudOpen={hudOpen}
+    {sound}
+    onmute={() => void updateSound({ muted: !(sound?.muted ?? false) })}
+    onmuteFor={(minutes) => void updateSound({ muted: false, muteMinutes: minutes })}
   />
 </div>
 {/if}

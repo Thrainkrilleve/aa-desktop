@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-sound-clip"
+description = "Enables the intel_sound_clip command without any pre-configured scope."
+commands.allow = ["intel_sound_clip"]
+
+[[permission]]
+identifier = "deny-intel-sound-clip"
+description = "Denies the intel_sound_clip command without any pre-configured scope."
+commands.deny = ["intel_sound_clip"]

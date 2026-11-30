@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-sound"
+description = "Enables the intel_sound command without any pre-configured scope."
+commands.allow = ["intel_sound"]
+
+[[permission]]
+identifier = "deny-intel-sound"
+description = "Denies the intel_sound command without any pre-configured scope."
+commands.deny = ["intel_sound"]

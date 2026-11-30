@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-pick-sound"
+description = "Enables the intel_pick_sound command without any pre-configured scope."
+commands.allow = ["intel_pick_sound"]
+
+[[permission]]
+identifier = "deny-intel-pick-sound"
+description = "Denies the intel_pick_sound command without any pre-configured scope."
+commands.deny = ["intel_pick_sound"]
