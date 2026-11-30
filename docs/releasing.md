@@ -37,14 +37,15 @@ On the `release` environment (Settings → Environments):
 
 ## Tag a release
 
-1. Set `0.2.0` (or the next version) in the three files above, and refresh `desktop/Cargo.lock` and `desktop/package-lock.json` so they match. Merge that to `main`.
-2. Tag and push:
+1. Set `0.2.0` (or the next version) in the three files above, and refresh `desktop/Cargo.lock` and `desktop/package-lock.json` so they match.
+2. Add a `## [X.Y.Z]` section to `CHANGELOG.md` for that version. The release workflow copies it into the GitHub Release and into `latest.json` notes, which the in-app updater shows. If the section is missing, the annotated tag message is used instead. Merge that to `main`.
+3. Tag and push:
 
 ```bash
 git tag -a v0.2.0 -m "Release notes for this version."
 git push origin v0.2.0
 ```
 
-3. Approve the `release` environment run.
+4. Approve the `release` environment run.
 
 The workflow checks that the tag matches the version, builds the installers, and fails if an updater file has no `.sig`. `latest.json` and the installers are attached to the GitHub Release for that tag. The app downloads an update only after someone clicks **Update & Restart**, and only when the signature matches the compiled public key.

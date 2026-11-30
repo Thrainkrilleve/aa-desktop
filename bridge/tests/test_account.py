@@ -7,7 +7,10 @@ look like CharacterOwnership rows, including a field that must not be copied.
 
 from types import SimpleNamespace
 
-from aa_desktop_bridge.account import linked_characters
+import sys
+import types
+
+from aa_desktop_bridge.account import account_summary, linked_characters
 
 
 def _character(**values):
@@ -60,3 +63,68 @@ def test_linked_characters_mark_the_main_and_omit_secrets():
 def test_a_user_without_ownerships_has_no_characters():
     user = SimpleNamespace(profile=None)
     assert linked_characters(user) == []
+
+
+def test_account_summary_reports_staff_and_core_groups():
+    members = SimpleNamespace(pk=7, name="Members")
+    directors = SimpleNamespace(pk=8, name="Directors")
+    user = SimpleNamespace(
+        pk=1,
+        profile=None,
+        is_staff=True,
+        is_superuser=False,
+        groups=[directors, members],
+        get_username=lambda: "pilot",
+        get_all_permissions=lambda: {"auth.view_group"},
+    )
+    summary = account_summary(user)
+    assert summary["is_staff"] is True
+    assert summary["is_superuser"] is False
+    assert summary["groups"] == ["Directors", "Members"]
+    assert summary["auth_groups"] == [
+        {"id": 8, "name": "Directors"},
+        {"id": 7, "name": "Members"},
+    ]
+    assert summary["smart_groups"] == []
+    assert summary["main_character"] is None
+    assert summary["state"] is None
+    assert "filters" not in str(summary["auth_groups"])
+
+
+def test_smart_groups_are_only_this_users_names(monkeypatch):
+    class Row:
+        def __init__(self, pk, name, include=True):
+            self.pk = pk
+            self.include_in_updates = include
+            self.group = SimpleNamespace(name=name)
+            self.filters = {"secret": "do-not-copy"}
+
+    class Manager:
+        def filter(self, **kwargs):
+            assert "group__in" in kwargs
+            return [Row(3, "Doctrine"), Row(4, "Paused", include=False)]
+
+        def select_related(self, *args):
+            return self
+
+    class SmartGroup:
+        objects = Manager()
+
+    models = types.ModuleType("securegroups.models")
+    models.SmartGroup = SmartGroup
+    package = types.ModuleType("securegroups")
+    monkeypatch.setitem(sys.modules, "securegroups", package)
+    monkeypatch.setitem(sys.modules, "securegroups.models", models)
+    user = SimpleNamespace(
+        pk=1,
+        profile=None,
+        is_staff=False,
+        is_superuser=False,
+        groups=[SimpleNamespace(pk=1, name="Doctrine")],
+        get_username=lambda: "pilot",
+        get_all_permissions=lambda: set(),
+    )
+    summary = account_summary(user)
+    assert summary["smart_groups"] == [{"id": 3, "name": "Doctrine"}]
+    assert "secret" not in str(summary)
+    assert "filters" not in summary["smart_groups"][0]

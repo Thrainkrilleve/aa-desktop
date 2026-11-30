@@ -75,6 +75,10 @@ def test_valid_token_returns_the_account(client: Client, core_token):
     body = response.json()
     assert body["username"] == "pilot"
     assert body["groups"] == ["Members"]
+    assert body["is_staff"] is False
+    assert body["is_superuser"] is False
+    assert body["auth_groups"] == [{"id": core_token.user.groups.get().pk, "name": "Members"}]
+    assert body["smart_groups"] == []
     assert "auth.view_group" in body["permissions"]
     assert "desktop.core" in body["scopes"]
     assert body["main_character"] is None

@@ -54,6 +54,28 @@ def test_hidden_and_broken_hooks_are_omitted(user):
     assert timers.kind == "link"
 
 
+def test_a_hook_only_renders_for_the_request_user(user, other_user):
+    class StaffOnly:
+        text = "Staff tools"
+        url_name = "timers:list"
+        order = 1
+        count = None
+
+        def render(self, request):
+            if not request.user.is_superuser:
+                return ""
+            return "visible"
+
+    request = RequestFactory().get("/")
+    request.user = other_user
+    assert visible_links(request, [StaffOnly()]) == []
+    user.is_superuser = True
+    user.save()
+    request.user = user
+    links = visible_links(request, [StaffOnly()])
+    assert [link.label for link in links] == ["Staff tools"]
+
+
 def test_user_without_permission_sees_no_hook(other_user):
     request = RequestFactory().get("/")
     request.user = other_user

@@ -72,6 +72,13 @@ pub async fn add_server(
 }
 
 #[tauri::command]
+pub fn rename_server(state: Core<'_>, id: String, name: String) -> Result<ServerView, CmdError> {
+    state
+        .rename_server(parse_id(&id)?, &name)
+        .map_err(CmdError::from)
+}
+
+#[tauri::command]
 pub fn remove_server(state: Core<'_>, watcher: Watcher<'_>, id: String) -> Result<(), CmdError> {
     let id = parse_id(&id)?;
     state.remove_server(id)?;

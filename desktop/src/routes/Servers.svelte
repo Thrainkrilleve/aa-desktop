@@ -24,6 +24,7 @@
     diagnostics,
     onlookup,
     onadd,
+    onrename,
     onsignin,
     onsignout,
     onremove,
@@ -49,6 +50,7 @@
     diagnostics: string;
     onlookup: () => void;
     onadd: () => void;
+    onrename: (value: string) => void;
     onsignin: () => void;
     onsignout: () => void;
     onremove: () => void;
@@ -99,7 +101,11 @@
   {#if !active}
     <p>Add an Alliance Auth server to sign in.</p>
   {:else}
-    <p>{active.displayName}</p>
+    <label for="server-name">Display name</label>
+    <input id="server-name" type="text" bind:value={name} autocomplete="off" />
+    <div class="row">
+      <button onclick={() => onrename(name)} disabled={busy !== "" || name.trim() === ""}>Save name</button>
+    </div>
     <p class="muted">{active.baseUrl}</p>
     {#if active.mixedScript}
       <div class="banner">This host mixes Unicode scripts. Compare {active.hostUnicode} with {active.hostAscii}.</div>
@@ -116,7 +122,19 @@
         {#if session.stateName}
           · {session.stateName}
         {/if}
+        {#if session.isSuperuser}
+          · Superuser
+        {/if}
+        {#if session.isStaff}
+          · Staff
+        {/if}
       </p>
+      {#if session.groups.length > 0}
+        <p class="muted">Groups: {session.groups.join(", ")}</p>
+      {/if}
+      {#if session.smartGroups.length > 0}
+        <p class="muted">Smart groups: {session.smartGroups.map((group) => group.name).join(", ")}</p>
+      {/if}
       <p class="muted">Refresh token storage: {session.persistence === "keychain" ? "OS keychain" : "memory only"}</p>
       <div class="row">
         <button onclick={onsignout} disabled={busy !== ""}>{busy === "logout" ? "Signing out…" : "Sign out"}</button>
@@ -146,34 +164,18 @@
 </section>
 
 <section class="card">
-  <h2>{showAdd ? "Add a server" : "Add a server"}</h2>
-  <p class="muted">Paste the origin, for example https://auth.example.com. The app checks TLS and shows the host before saving it.</p>
+  <h2>Add a server</h2>
+  <p class="muted">Paste the origin, for example https://auth.example.com. The name comes from the site, and sign-in opens in your browser.</p>
   {#if !showAdd}
     <button onclick={onshowadd}>Add server</button>
   {:else}
-    <label for="name">Display name</label>
-    <input id="name" type="text" bind:value={name} autocomplete="off" />
     <label for="url">Alliance Auth URL</label>
     <input id="url" type="url" bind:value={url} placeholder="https://auth.example.com" autocomplete="off" />
     <div class="row">
-      <button onclick={onlookup} disabled={busy !== ""}>{busy === "preview" ? "Checking…" : "Check server"}</button>
+      <button class="primary" onclick={onadd} disabled={busy !== "" || url.trim() === ""}>
+        {busy === "add" ? "Waiting for the browser…" : "Sign in"}
+      </button>
     </div>
-    {#if preview}
-      <p>
-        Host: {preview.hostUnicode}
-        {#if preview.hostUnicode !== preview.hostAscii}
-          ({preview.hostAscii})
-        {/if}
-      </p>
-      <p>TLS: {preview.tls === "verified" ? "verified by the system trust store" : "development server, no TLS"}</p>
-      <p>OIDC client: {preview.clientId}</p>
-      {#each preview.warnings as warning}
-        <div class="banner">{warning}</div>
-      {/each}
-      <div class="row">
-        <button class="primary" onclick={onadd} disabled={busy !== "" || name.trim() === ""}>Save server</button>
-      </div>
-    {/if}
   {/if}
 </section>
 

@@ -113,6 +113,19 @@ impl ProfileStore {
         Ok(profile)
     }
 
+    pub fn rename(&mut self, id: Uuid, name: &str) -> Result<ServerProfile, CoreError> {
+        let display_name = clean_name(name)?;
+        let server = self
+            .servers
+            .iter_mut()
+            .find(|server| server.id == id)
+            .ok_or_else(|| CoreError::msg("that server is not in the list"))?;
+        server.display_name = display_name;
+        let profile = server.clone();
+        self.save()?;
+        Ok(profile)
+    }
+
     pub fn remove(&mut self, id: Uuid) -> Result<Option<ServerProfile>, CoreError> {
         let index = self
             .servers

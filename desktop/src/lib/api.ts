@@ -21,6 +21,7 @@ export type ServerPreview = {
   tls: string;
   clientId: string;
   warnings: string[];
+  siteName: string | null;
 };
 
 export type LinkedCharacter = {
@@ -44,6 +45,16 @@ export type SessionView = {
   warning: string | null;
   scopes: string[];
   characters: LinkedCharacter[];
+  isStaff: boolean;
+  isSuperuser: boolean;
+  groups: string[];
+  authGroups: NamedGroup[];
+  smartGroups: NamedGroup[];
+};
+
+export type NamedGroup = {
+  id: number | null;
+  name: string;
 };
 
 export type LauncherLink = {
@@ -173,6 +184,7 @@ export const api = {
   listServers: () => call<ServerView[]>("list_servers"),
   previewServer: (url: string) => call<ServerPreview>("preview_server", { url }),
   addServer: (name: string, url: string) => call<ServerView>("add_server", { name, url }),
+  renameServer: (id: string, name: string) => call<ServerView>("rename_server", { id, name }),
   removeServer: (id: string) => call<void>("remove_server", { id }),
   selectServer: (id: string) => call<SessionView>("select_server", { id }),
   runtimeConfig: () => call<RuntimeConfig>("runtime_config"),

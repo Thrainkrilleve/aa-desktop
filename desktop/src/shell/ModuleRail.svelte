@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { LauncherLink, ServerView, SessionView, WatchView } from "../lib/api";
+  import type { LauncherLink, ModuleView, ServerView, SessionView, WatchView } from "../lib/api";
   import { routeTitle, type Route } from "../lib/routes";
 
   let {
@@ -7,22 +7,29 @@
     session,
     route,
     links,
+    modules,
     watching,
     updateReady = false,
     onnavigate,
     onadmin,
     onstatus,
+    onopen,
   }: {
     server: ServerView | null;
     session: SessionView | null;
     route: Route;
     links: LauncherLink[];
+    modules: ModuleView[];
     watching: boolean;
     updateReady?: boolean;
     onnavigate: (route: Route) => void;
     onadmin: () => void;
     onstatus: () => void;
+    onopen: (id: string) => void;
   } = $props();
+
+  const hasPilot = $derived(modules.some((module) => module.id === "pilotstats"));
+  const canAdmin = $derived(Boolean(session?.signedIn && (session.isStaff || session.isSuperuser)));
 
   const webOnly = $derived(
     links.filter((link) => {
@@ -54,9 +61,17 @@
     <p class="host">{server?.hostUnicode ?? "No server"}</p>
     {#if session?.signedIn}
       <p class="pilot">{session.mainCharacter ?? session.username}</p>
-      {#if session.stateName}
-        <p class="role">{session.stateName}</p>
-      {/if}
+      <p class="badges">
+        {#if session.stateName}<span class="badge">{session.stateName}</span>{/if}
+        {#if session.isSuperuser}<span class="badge">Superuser</span>{/if}
+        {#if session.isStaff}<span class="badge">Staff</span>{/if}
+        {#each session.groups as name (name)}
+          <span class="badge">{name}</span>
+        {/each}
+        {#each session.smartGroups as group (`smart-${group.name}`)}
+          <span class="badge">{group.name}</span>
+        {/each}
+      </p>
     {:else}
       <p class="role">Not signed in</p>
     {/if}
@@ -67,6 +82,7 @@
     {routeTitle("dashboard")}
   </button>
 
+  {#if hasPilot}
   <p class="section-label">Pilot Stats</p>
   <button class={itemClass("leaderboard")} aria-current={current("leaderboard")} onclick={() => onnavigate("leaderboard")}>
     {routeTitle("leaderboard")}
@@ -92,6 +108,7 @@
   <button class={itemClass("privacy")} aria-current={current("privacy")} onclick={() => onnavigate("privacy")}>
     {routeTitle("privacy")}
   </button>
+  {/if}
 
   <p class="section-label">App</p>
   <button class={itemClass("settings")} aria-current={current("settings")} onclick={() => onnavigate("settings")}>
@@ -101,21 +118,28 @@
     {/if}
   </button>
 
-  <p class="section-label">Not native yet</p>
+  <p class="section-label">Auth Apps</p>
   {#if webOnly.length === 0}
     <p class="web-note">No other Alliance Auth apps are visible for this account.</p>
   {:else}
-    <ul class="web-list">
-      {#each webOnly as link (link.id)}
-        <li>{link.label}</li>
-      {/each}
-    </ul>
-    <p class="web-note">These apps have no desktop API. They are listed here and are not opened in the browser.</p>
+    {#each webOnly as link (link.id)}
+      <button class="nav-item" onclick={() => onopen(link.id)}>
+        {link.label}
+        {#if link.count !== null}
+          <span class="badge">{link.count}</span>
+        {/if}
+      </button>
+    {/each}
+    <p class="web-note">These open in your browser. They are not embedded here.</p>
   {/if}
 
   <div class="rail-foot">
-    <button class="admin" onclick={onadmin} disabled={!server}>Admin (Web)</button>
-    <button class="admin" onclick={onstatus} disabled={!server}>Pilot Stats Status (Web)</button>
-    <p class="web-note">Admin and Pilot Stats status open in your browser. They are not embedded here.</p>
+    {#if canAdmin}
+      <button class="admin" onclick={onadmin} disabled={!server}>Admin (Web)</button>
+    {/if}
+    {#if hasPilot}
+      <button class="admin" onclick={onstatus} disabled={!server}>Pilot Stats Status (Web)</button>
+    {/if}
+    <p class="web-note">Web buttons open this server in your browser. They are not embedded here.</p>
   </div>
 </nav>

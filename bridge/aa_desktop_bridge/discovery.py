@@ -49,7 +49,24 @@ def discovery_document(registry: ModuleRegistry | None = None) -> dict:
         "signature": None,
         "signature_scheme": "ed25519",
         "signature_enforced": False,
+        "site_name": site_name(),
     }
+
+
+def site_name() -> str | None:
+    """Alliance Auth's site name, when configured.
+
+    The desktop client uses this to label a server. When it is unset the
+    client uses the hostname the user typed. The request Host is not read.
+    """
+
+    value = getattr(settings, "SITE_NAME", None)
+    if not isinstance(value, str):
+        return None
+    value = " ".join(value.split())
+    if not value or len(value) > 80 or "<" in value or ">" in value:
+        return None
+    return value
 
 
 def _client_id() -> str | None:

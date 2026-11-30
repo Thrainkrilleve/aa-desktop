@@ -163,6 +163,13 @@ input[type="url"] {
   border-color: #6ea8fe;
 }
 
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.35rem 0 0;
+}
+
 .badge {
   border: 1px solid #3d8b62;
   border-radius: 999px;

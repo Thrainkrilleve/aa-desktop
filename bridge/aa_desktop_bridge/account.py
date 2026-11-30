@@ -16,8 +16,12 @@ def account_summary(user) -> dict:
         "main_character": _character(profile),
         "characters": linked_characters(user, profile),
         "state": _state_name(profile),
-        "groups": sorted(user.groups.values_list("name", flat=True)),
-        "permissions": sorted(user.get_all_permissions()),
+        "groups": _group_names(user),
+        "auth_groups": _auth_groups(user),
+        "smart_groups": _smart_groups(user),
+        "permissions": _permissions(user),
+        "is_staff": bool(getattr(user, "is_staff", False)),
+        "is_superuser": bool(getattr(user, "is_superuser", False)),
     }
 
 
@@ -142,6 +146,77 @@ def _optional_int(value) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
+
+
+def _group_names(user) -> list[str]:
+    return [group["name"] for group in _auth_groups(user)]
+
+
+def _auth_groups(user) -> list[dict]:
+    """Django groups on this account: id and name only."""
+
+    rows = []
+    for group in _iter_groups(user):
+        name = _text(getattr(group, "name", None))
+        if not name:
+            continue
+        rows.append({"id": _optional_int(getattr(group, "pk", None)), "name": name})
+    rows.sort(key=lambda item: item["name"].lower())
+    return rows
+
+
+def _iter_groups(user):
+    groups = getattr(user, "groups", None)
+    if groups is None:
+        return []
+    try:
+        if hasattr(groups, "all"):
+            return list(groups.all())
+        return list(groups)
+    except Exception:
+        return []
+
+
+def _permissions(user) -> list[str]:
+    try:
+        return sorted(user.get_all_permissions())
+    except Exception:
+        return []
+
+
+def _smart_groups(user) -> list[dict]:
+    """This user's securegroups memberships, when that app is installed.
+
+    Only id and name. Filter configuration and other members are not copied.
+    A missing app, or a query that fails, is an empty list.
+    """
+
+    try:
+        from securegroups.models import SmartGroup
+    except Exception:
+        return []
+    groups = getattr(user, "groups", None)
+    if groups is None:
+        return []
+    try:
+        group_qs = groups.all() if hasattr(groups, "all") else groups
+        rows = SmartGroup.objects.filter(group__in=group_qs)
+        if hasattr(rows, "select_related"):
+            rows = rows.select_related("group")
+        rows = list(rows)
+    except Exception:
+        return []
+    found = []
+    for row in rows:
+        if getattr(row, "include_in_updates", True) is False:
+            continue
+        group = getattr(row, "group", None)
+        name = _text(getattr(group, "name", None) or getattr(row, "name", None))
+        if not name:
+            continue
+        found.append({"id": _optional_int(getattr(row, "pk", None)), "name": name})
+    found.sort(key=lambda item: item["name"].lower())
+    return found
 
 
 def _text(value) -> str | None:

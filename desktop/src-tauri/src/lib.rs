@@ -70,6 +70,7 @@ pub fn run() {
             commands::list_servers,
             commands::preview_server,
             commands::add_server,
+            commands::rename_server,
             commands::remove_server,
             commands::select_server,
             commands::runtime_config,
