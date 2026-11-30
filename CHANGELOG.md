@@ -5,6 +5,12 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-29
+
+### Added
+
+- The telemetry bar shows the app version on the right. An available update is marked beside it, and clicking the version opens Settings.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

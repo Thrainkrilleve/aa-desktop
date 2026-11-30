@@ -592,10 +592,15 @@
     server={active}
     {session}
     {watch}
+    version={update?.currentVersion ?? ""}
+    updateAvailable={Boolean(update?.available)}
     onuploader={() => {
       route = "uploader";
     }}
     ontoggle={toggleWatch}
     onresync={resync}
+    onsettings={() => {
+      route = "settings";
+    }}
   />
 </div>

@@ -1,6 +1,6 @@
 # Releasing AA Desktop
 
-The desktop app version is `0.3.0`. The same number is in `desktop/src-tauri/tauri.conf.json`, `desktop/src-tauri/Cargo.toml`, and `desktop/package.json`. A release tag is `v` plus that version (`v0.3.0`). The bridge package in `bridge/pyproject.toml` is `0.3.0` as well, published with `bridge-v0.3.0`.
+The desktop app version is `0.3.1`. The same number is in `desktop/src-tauri/tauri.conf.json`, `desktop/src-tauri/Cargo.toml`, and `desktop/package.json`. A release tag is `v` plus that version (`v0.3.1`). The bridge package in `bridge/pyproject.toml` stays `0.3.0` (`bridge-v0.3.0`) until the bridge itself changes.
 
 `.github/workflows/release.yml` runs on `v*` tags. It builds the Windows NSIS installer, the Linux AppImage and `.deb`, and the macOS app and `.dmg`, signs the updater files, writes `latest.json`, and publishes a GitHub Release on this repository. Installed copies look for:
 
@@ -37,13 +37,13 @@ On the `release` environment (Settings → Environments):
 
 ## Tag a release
 
-1. Set the release version (this release is `0.3.0`) in the three files above, and refresh `desktop/Cargo.lock` and `desktop/package-lock.json` so they match. Keep `bridge/pyproject.toml` on the same number when the bridge ships with that desktop release.
+1. Set the release version (this release is `0.3.1`) in the three files above, and refresh `desktop/Cargo.lock` and `desktop/package-lock.json` so they match. Bump `bridge/pyproject.toml` only when the bridge itself changes. It is still `0.3.0`.
 2. Add a `## [X.Y.Z]` section to `CHANGELOG.md` for that version. The release workflow copies it into the GitHub Release and into `latest.json` notes, which the in-app updater shows. If the section is missing, the annotated tag message is used instead. Merge that to `main`.
 3. Tag and push:
 
 ```bash
-git tag -a v0.3.0 -m "Release notes for this version."
-git push origin v0.3.0
+git tag -a v0.3.1 -m "Release notes for this version."
+git push origin v0.3.1
 ```
 
 4. Approve the `release` environment run.

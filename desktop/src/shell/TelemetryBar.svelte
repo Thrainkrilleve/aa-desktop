@@ -1,21 +1,36 @@
 <script lang="ts">
   import type { ServerView, SessionView, WatchView } from "../lib/api";
+  import { version as packaged } from "../../package.json";
 
   let {
     server,
     session,
     watch,
+    version = "",
+    updateAvailable = false,
     onuploader,
     ontoggle,
     onresync,
+    onsettings,
   }: {
     server: ServerView | null;
     session: SessionView | null;
     watch: WatchView | null;
+    version?: string;
+    updateAvailable?: boolean;
     onuploader: () => void;
     ontoggle: () => void;
     onresync: () => void;
+    onsettings: () => void;
   } = $props();
+
+  const versionLabel = $derived.by(() => {
+    const value = (version || packaged).trim();
+    if (!value) {
+      return "";
+    }
+    return value.startsWith("v") ? value : `v${value}`;
+  });
 
   const label = $derived.by(() => {
     if (!watch?.enabled) {
@@ -77,4 +92,14 @@
       No server
     {/if}
   </span>
+  <button
+    class="linkish telemetry-version"
+    onclick={onsettings}
+    aria-label={updateAvailable ? `${versionLabel}, update available. Open settings.` : `${versionLabel}. Open settings.`}
+  >
+    {versionLabel}
+    {#if updateAvailable}
+      <span class="update-pip" aria-hidden="true"></span>
+    {/if}
+  </button>
 </footer>
