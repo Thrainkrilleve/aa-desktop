@@ -1,14 +1,15 @@
 //! Tauri shell. Network, tokens, the keychain, and the Gamelog folder stay in
 //! `aa-desktop-core`.
 //!
-//! Closing the window keeps the app (and automatic uploads) running in the
-//! tray; the tray's Quit stops it. A second launch focuses the running copy,
+//! Closing the window quits unless the pilot chose "minimize to tray".
+//! The tray's Quit always exits. A second launch focuses the running copy,
 //! so two watchers never upload the same logs. Started by the OS at sign-in
 //! ("start with Windows", off by default), the app opens in the tray only.
 
 #![forbid(unsafe_code)]
 
 mod commands;
+mod exit;
 mod hud;
 mod intel;
 mod scan;
@@ -85,12 +86,30 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == "main" {
-                    // Keep running in the tray; Quit is in the tray menu.
-                    // The fly strip is closed too, so it is not left on screen.
-                    api.prevent_close();
-                    hud::close_hud(window.app_handle());
-                    let _ = window.hide();
+                let app = window.app_handle();
+                if window.label() == "hud" {
+                    return;
+                }
+                let to_tray = app
+                    .try_state::<std::sync::Arc<intel::IntelState>>()
+                    .map(|state| state.close_to_tray())
+                    .unwrap_or(false);
+                if exit::close_should_quit(to_tray, exit::is_quitting()) {
+                    exit::request_quit(&app);
+                    return;
+                }
+                api.prevent_close();
+                hud::close_hud(&app);
+                let _ = window.hide();
+                let show_hint = app
+                    .try_state::<std::sync::Arc<intel::IntelState>>()
+                    .map(|state| state.take_close_hint())
+                    .unwrap_or(false);
+                if show_hint {
+                    let _ = notify_rust::Notification::new()
+                        .summary("AA Desktop is still running")
+                        .body("The window is in the tray. Quit is in the tray menu.")
+                        .show();
                 }
             }
             if let WindowEvent::Moved(position) = event {
@@ -139,6 +158,11 @@ pub fn run() {
             intel::intel_set_rules,
             intel::intel_choose_folder,
             intel::intel_test_alert,
+            intel::intel_sound,
+            intel::intel_pick_sound,
+            intel::intel_sound_clip,
+            intel::intel_close_to_tray,
+            intel::intel_set_close_to_tray,
             intel::intel_portrait,
             intel::intel_bridges,
             intel::intel_sync_bridges,

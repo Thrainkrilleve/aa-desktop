@@ -390,11 +390,16 @@ export function buildStarScene(input: SceneInput): StarScene {
       }
     }
   }
+  const edges = new Set<string>();
+  for (const [from, to] of input.links) {
+    edges.add(from < to ? `${from}:${to}` : `${to}:${from}`);
+  }
   const adjacent = (left: string, right: string) => {
     const a = byName.get(left.toLowerCase());
     const b = byName.get(right.toLowerCase());
     if (!a || !b) return false;
-    return input.links.some(([from, to]) => (from === a.id && to === b.id) || (from === b.id && to === a.id));
+    const key = a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`;
+    return edges.has(key);
   };
   if (input.showHostiles) {
     for (const trail of hostileTrails(input.ticker, adjacent, input.now)) {

@@ -65,6 +65,7 @@
     onhud,
     onroute,
     onplace,
+    focusRequest = null,
   }: {
     alts: IntelAlt[];
     ticker: TickerRow[];
@@ -74,6 +75,7 @@
     onhud?: () => void;
     onroute?: (nextHop: string) => void;
     onplace?: (security: number, region: string) => void;
+    focusRequest?: IntelAlt | null;
   } = $props();
 
   let chart = $state<MapChart | null>(null);
@@ -276,8 +278,41 @@
     });
   });
 
+  let paintQueued = false;
+
   $effect(() => {
-    draw();
+    chart;
+    camera;
+    bridges;
+    holes;
+    plan;
+    region;
+    query;
+    selectedId;
+    overlay;
+    rows;
+    alts;
+    kills;
+    overlayRows;
+    rangeLy;
+    showGates;
+    showBridges;
+    showHoles;
+    showHostiles;
+    fitScale;
+    cssWidth;
+    cssHeight;
+    dpr;
+    backend;
+    viewMode;
+    if (paintQueued) {
+      return;
+    }
+    paintQueued = true;
+    requestAnimationFrame(() => {
+      paintQueued = false;
+      draw();
+    });
   });
 
   function frame(loaded: MapChart, regionName: string): Camera {
@@ -340,6 +375,22 @@
   $effect(() => {
     const next = plan && !plan.error && plan.hops.length > 1 ? plan.hops[1].name : "";
     onroute?.(next);
+  });
+
+  let focusedAltId = 0;
+
+  $effect(() => {
+    const id = focusRequest?.systemId ?? 0;
+    if (!id || !chart || id === focusedAltId) {
+      return;
+    }
+    focusedAltId = id;
+    const system = chart.systems.find((item) => item.id === id);
+    if (system) {
+      region = "All New Eden";
+      viewMode = "cluster";
+      aim({ x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) });
+    }
   });
 
   $effect(() => {
@@ -538,6 +589,13 @@
     return `${Math.floor(seconds / 60)}m`;
   }
 
+  function setChannel(name: string, watch: boolean, alert: boolean) {
+    const channels = (rules?.channels ?? []).map((channel) =>
+      channel.name === name ? { ...channel, watch, alert } : channel,
+    );
+    toggleRule({ channels });
+  }
+
   function toggleRule(patch: Partial<AlertRules>) {
     if (!rules) {
       return;
@@ -546,7 +604,6 @@
   }
 
   function draw() {
-    applyCanvasSize();
     const loaded = chart;
     const surface = backend === "webgl" ? labelContext() : canvas?.getContext("2d") ?? null;
     if (!loaded || !surface || !Array.isArray(loaded.systems) || !Array.isArray(loaded.links)) {
@@ -1040,7 +1097,7 @@
           {#each rows as row, index (tickerKey(row, index))}
             <li class:clear={row.clear} class:hot={row.jumps !== null && row.jumps <= (rules?.maxJumps ?? 5)}>
               <span class="jump">{row.clear ? "clr" : row.jumps === null ? "—" : `${row.jumps}j`}</span>
-              {row.system} · {row.detail} · {age(row.at)}
+              {row.history ? "history · " : ""}{row.system} · {row.detail} · {age(row.at)}
             </li>
           {/each}
         </ul>
@@ -1057,6 +1114,12 @@
         <label class="check"><input type="checkbox" checked={rules.cyno} onchange={(event) => toggleRule({ cyno: event.currentTarget.checked })} /> Cyno</label>
         <label class="check"><input type="checkbox" checked={rules.sound} onchange={(event) => toggleRule({ sound: event.currentTarget.checked })} /> Sound</label>
         <label class="check"><input type="checkbox" checked={rules.notify} onchange={(event) => toggleRule({ notify: event.currentTarget.checked })} /> Desktop notification</label>
+        {#each rules.channels ?? [] as channel, index (eachKey(channel.name, index))}
+          <label class="check">{channel.name}
+            <input type="checkbox" checked={channel.watch} onchange={(event) => setChannel(channel.name, event.currentTarget.checked, channel.alert)} /> Watch
+            <input type="checkbox" checked={channel.alert} onchange={(event) => setChannel(channel.name, channel.watch, event.currentTarget.checked)} /> Alert
+          </label>
+        {/each}
       {:else}
         <p class="muted">Rules load with the watcher.</p>
       {/if}

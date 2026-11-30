@@ -2,20 +2,23 @@
 //! the scan, emits events, and shows an OS notification when a rule matches.
 
 use aa_desktop_core::{
-    chain_endpoint, chain_token, clear_chain_token, default_log_root, dotlan_system_url,
-    fetch_chains, fetch_sovereignty, fetch_system_jumps, fetch_system_kills, interpret_jumps,
-    interpret_kills, interpret_sovereignty, layout_region, merge_bridges, parse_bridges,
+    acceptable_audio, audio_data_url, bundled_wav, chain_endpoint, chain_token, clamp_volume,
+    clear_chain_token, default_log_root, dotlan_system_url, fetch_chains, fetch_sovereignty,
+    fetch_system_jumps, fetch_system_kills, interpret_jumps, interpret_kills,
+    interpret_sovereignty, layout_region, merge_bridges, mute_deadline, parse_bridges,
     plan_avoiding, portraits_data_url, remove_bridge, replace_esi_bridges, set_chain_token,
-    zkill_system_url, ActivityCache, ActivityView, Alert, AlertRules, AltView, AnsiblexBridge, App,
-    IntelHealth, IntelHub, JumpCache, JumpCount, Map, MapChart, OsKeychain, RouteMode, RoutePlan,
-    Schematic, SovCache, SovSystem, TickerRow, WormholeConfig, WormholeJump,
+    silenced, tone_id, zkill_system_url, ActivityCache, ActivityView, Alert, AlertRules, AltView,
+    AnsiblexBridge, App, IntelHealth, IntelHub, JumpCache, JumpCount, Map, MapChart, OsKeychain,
+    RouteMode, RoutePlan, Schematic, SoundPrefs, SovCache, SovSystem, TickerRow, WormholeConfig,
+    WormholeJump, CUSTOM,
 };
 use notify::Watcher;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
 
@@ -28,6 +31,10 @@ pub struct IntelState {
     sovereignty: Mutex<SovCache>,
     portraits: PathBuf,
     settings: PathBuf,
+    sound: Mutex<SoundPrefs>,
+    sound_dir: PathBuf,
+    close_to_tray: AtomicBool,
+    close_hint_shown: AtomicBool,
 }
 
 #[derive(Debug, Serialize)]
@@ -51,11 +58,17 @@ impl IntelState {
         let mut hub = IntelHub::new();
         let mut bridges = Vec::new();
         let mut wormhole = WormholeConfig::default();
+        let mut sound = SoundPrefs::default();
+        let mut close_to_tray = false;
+        let mut close_hint_shown = false;
         if let Some(saved) = read_settings(&settings) {
             hub.set_folder(saved.folder.or_else(default_log_root));
             hub.set_rules(saved.rules);
             bridges = saved.bridges;
             wormhole = saved.wormhole;
+            sound = saved.sound;
+            close_to_tray = saved.close_to_tray;
+            close_hint_shown = saved.close_hint_shown;
         } else {
             hub.set_folder(default_log_root());
         }
@@ -68,7 +81,51 @@ impl IntelState {
             sovereignty: Mutex::new(SovCache::new()),
             portraits: data.join("portraits"),
             settings,
+            sound: Mutex::new(sound),
+            sound_dir: data.join("sounds"),
+            close_to_tray: AtomicBool::new(close_to_tray),
+            close_hint_shown: AtomicBool::new(close_hint_shown),
         }
+    }
+
+    pub fn close_to_tray(&self) -> bool {
+        self.close_to_tray.load(Ordering::SeqCst)
+    }
+
+    pub fn set_close_to_tray(&self, enabled: bool) {
+        self.close_to_tray.store(enabled, Ordering::SeqCst);
+        self.save();
+    }
+
+    /// First time the window hides to the tray, the caller shows one notice.
+    pub fn take_close_hint(&self) -> bool {
+        if self.close_hint_shown.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        self.save();
+        true
+    }
+
+    pub fn sound_muted(&self) -> bool {
+        self.sound
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .muted
+    }
+
+    pub fn set_muted(&self, muted: bool) {
+        self.sound
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .muted = muted;
+        self.save();
+    }
+
+    pub fn sound_prefs(&self) -> SoundPrefs {
+        self.sound
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .clone()
     }
 
     pub(crate) fn hub(&self) -> MutexGuard<'_, IntelHub> {
@@ -104,6 +161,13 @@ impl IntelState {
                 .lock()
                 .unwrap_or_else(|err| err.into_inner())
                 .clone(),
+            sound: self
+                .sound
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .clone(),
+            close_to_tray: self.close_to_tray.load(Ordering::SeqCst),
+            close_hint_shown: self.close_hint_shown.load(Ordering::SeqCst),
         };
         if let Ok(bytes) = serde_json::to_vec_pretty(&saved) {
             let _ = fs::write(&self.settings, bytes);
@@ -120,6 +184,23 @@ struct Saved {
     bridges: Vec<AnsiblexBridge>,
     #[serde(default)]
     wormhole: WormholeConfig,
+    #[serde(default)]
+    sound: SoundPrefs,
+    #[serde(default)]
+    close_to_tray: bool,
+    #[serde(default)]
+    close_hint_shown: bool,
+}
+
+#[tauri::command]
+pub fn intel_set_close_to_tray(state: State<'_, Arc<IntelState>>, enabled: bool) -> bool {
+    state.set_close_to_tray(enabled);
+    enabled
+}
+
+#[tauri::command]
+pub fn intel_close_to_tray(state: State<'_, Arc<IntelState>>) -> bool {
+    state.close_to_tray()
 }
 
 fn read_settings(path: &Path) -> Option<Saved> {
@@ -136,6 +217,9 @@ pub fn spawn(app: AppHandle, state: Arc<IntelState>) {
         .ok();
         let mut watching: Option<PathBuf> = None;
         loop {
+            if crate::exit::is_quitting() {
+                break;
+            }
             if let Some(folder) = state.hub().folder().map(|path| path.to_path_buf()) {
                 if watching.as_ref() != Some(&folder) {
                     if let Some(previous) = watching.take() {
@@ -159,18 +243,68 @@ pub fn spawn(app: AppHandle, state: Arc<IntelState>) {
                     Vec::new()
                 });
             let snapshot = state.snapshot();
-            let _ = app.emit("intel-health", &snapshot.health);
-            let _ = app.emit("intel-alts", &snapshot.alts);
-            let _ = app.emit("intel-ticker", &snapshot.ticker);
-            for alert in alerts {
+            let fingerprint = format!(
+                "{}|{}|{}|{}|{}",
+                snapshot.health.state,
+                snapshot
+                    .alts
+                    .iter()
+                    .map(|alt| {
+                        format!(
+                            "{}:{}:{}:{}:{}",
+                            alt.name, alt.system_name, alt.active, alt.located, alt.online
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(","),
+                snapshot
+                    .ticker
+                    .iter()
+                    .map(|row| row.id)
+                    .fold(0u64, |acc, id| acc.wrapping_add(id)),
+                snapshot.ticker.len(),
+                snapshot.rules.channels.len()
+            );
+            let mut last = last_intel();
+            let changed = last.as_deref() != Some(fingerprint.as_str());
+            if changed {
+                *last = Some(fingerprint);
+                let _ = app.emit("intel-health", &snapshot.health);
+                let _ = app.emit("intel-alts", &snapshot.alts);
+                let _ = app.emit("intel-ticker", &snapshot.ticker);
+                let _ = app.emit("intel-rules", &snapshot.rules);
+            }
+            let prefs = state
+                .sound
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .clone();
+            let quiet = silenced(&prefs, unix_now());
+            for mut alert in alerts {
+                let kind = alert.tone.clone();
+                alert.tone = tone_id(&kind, &prefs);
+                if quiet {
+                    alert.sound = false;
+                    alert.notify = false;
+                }
                 let _ = app.emit("intel-alert", &alert);
                 if alert.notify {
                     os_notify(&alert);
                 }
             }
             let _ = rx.recv_timeout(Duration::from_millis(500));
+            if crate::exit::is_quitting() {
+                break;
+            }
         }
     });
+}
+
+fn last_intel() -> std::sync::MutexGuard<'static, Option<String>> {
+    static LAST: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    LAST.get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
 }
 
 fn os_notify(alert: &Alert) {
@@ -226,12 +360,177 @@ pub async fn intel_choose_folder(
 /// Settings only. The map screen does not call this.
 #[tauri::command]
 pub fn intel_test_alert(app: AppHandle, state: State<'_, Arc<IntelState>>) -> Alert {
-    let alert = state.hub().test_alert();
+    let mut alert = state.hub().test_alert();
+    let prefs = state
+        .sound
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .clone();
+    alert.tone = tone_id("hostile", &prefs);
+    if silenced(&prefs, unix_now()) {
+        alert.sound = false;
+        alert.notify = false;
+    }
     let _ = app.emit("intel-alert", &alert);
     if alert.notify {
         os_notify(&alert);
     }
     alert
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundEdit {
+    pub muted: Option<bool>,
+    pub mute_minutes: Option<u16>,
+    pub volume: Option<f32>,
+    pub hostile: Option<String>,
+    pub capital: Option<String>,
+}
+
+#[tauri::command]
+pub fn intel_sound(
+    app: AppHandle,
+    state: State<'_, Arc<IntelState>>,
+    edit: Option<SoundEdit>,
+) -> SoundPrefs {
+    if let Some(edit) = edit {
+        {
+            let mut prefs = state.sound.lock().unwrap_or_else(|err| err.into_inner());
+            if let Some(muted) = edit.muted {
+                prefs.muted = muted;
+            }
+            if let Some(minutes) = edit.mute_minutes {
+                prefs.mute_until = if minutes == 0 {
+                    None
+                } else {
+                    mute_deadline(unix_now(), minutes)
+                };
+            }
+            if let Some(volume) = edit.volume {
+                prefs.volume = clamp_volume(volume);
+            }
+            if let Some(hostile) = edit.hostile {
+                let custom = prefs.custom;
+                prefs.hostile = tone_id(
+                    "hostile",
+                    &SoundPrefs {
+                        hostile,
+                        custom,
+                        ..SoundPrefs::default()
+                    },
+                );
+            }
+            if let Some(capital) = edit.capital {
+                let custom = prefs.custom;
+                prefs.capital = tone_id(
+                    "capital",
+                    &SoundPrefs {
+                        capital,
+                        custom,
+                        ..SoundPrefs::default()
+                    },
+                );
+            }
+        }
+        state.save();
+        crate::tray::sync_muted(
+            &app,
+            state
+                .sound
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .muted,
+        );
+    }
+    state
+        .sound
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .clone()
+}
+
+#[tauri::command]
+pub async fn intel_pick_sound(
+    window: tauri::WebviewWindow,
+    state: State<'_, Arc<IntelState>>,
+) -> Result<SoundPrefs, CmdError> {
+    let dialog = rfd::AsyncFileDialog::new()
+        .set_title("Choose an alert sound")
+        .add_filter("Audio", &["wav", "mp3", "ogg"])
+        .set_parent(&window);
+    let Some(file) = dialog.pick_file().await else {
+        return Ok(state
+            .sound
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .clone());
+    };
+    let bytes = fs::read(file.path()).map_err(|_| CmdError {
+        message: "that sound could not be read".into(),
+    })?;
+    let name = file.file_name();
+    if !acceptable_audio(&name, &bytes) {
+        return Err(CmdError {
+            message: "choose a wav, mp3, or ogg under 1.5 MB".into(),
+        });
+    }
+    let ext = std::path::Path::new(&name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("wav");
+    fs::create_dir_all(&state.sound_dir).map_err(|_| CmdError {
+        message: "the sound folder could not be created".into(),
+    })?;
+    for entry in ["wav", "mp3", "ogg"] {
+        let _ = fs::remove_file(state.sound_dir.join(format!("custom.{entry}")));
+    }
+    fs::write(state.sound_dir.join(format!("custom.{ext}")), &bytes).map_err(|_| CmdError {
+        message: "the sound could not be stored".into(),
+    })?;
+    {
+        let mut prefs = state.sound.lock().unwrap_or_else(|err| err.into_inner());
+        prefs.custom = true;
+    }
+    state.save();
+    Ok(state
+        .sound
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .clone())
+}
+
+#[tauri::command]
+pub fn intel_sound_clip(state: State<'_, Arc<IntelState>>, id: String) -> Result<String, CmdError> {
+    let bytes = if id == CUSTOM {
+        custom_bytes(&state.sound_dir).ok_or(CmdError {
+            message: "no custom sound has been chosen".into(),
+        })?
+    } else {
+        bundled_wav(&id).ok_or(CmdError {
+            message: "that sound is not available".into(),
+        })?
+    };
+    Ok(audio_data_url(&bytes))
+}
+
+fn custom_bytes(dir: &std::path::Path) -> Option<Vec<u8>> {
+    for ext in ["wav", "mp3", "ogg"] {
+        let path = dir.join(format!("custom.{ext}"));
+        if let Ok(bytes) = fs::read(&path) {
+            if acceptable_audio(&path.display().to_string(), &bytes) {
+                return Some(bytes);
+            }
+        }
+    }
+    None
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 #[tauri::command]

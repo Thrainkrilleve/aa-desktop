@@ -19,6 +19,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -114,6 +115,7 @@ pub struct GamelogWatcher {
     wake: tokio::sync::Notify,
     scanning: tokio::sync::Mutex<()>,
     default_folder: Option<PathBuf>,
+    stop: AtomicBool,
 }
 
 impl GamelogWatcher {
@@ -140,13 +142,25 @@ impl GamelogWatcher {
             wake: tokio::sync::Notify::new(),
             scanning: tokio::sync::Mutex::new(()),
             default_folder,
+            stop: AtomicBool::new(false),
         })
     }
 
     /// Scan forever: every [`SCAN_INTERVAL`], or sooner when woken.
+    pub fn request_stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.wake.notify_waiters();
+    }
+
     pub async fn run(self: Arc<Self>) {
         loop {
+            if self.stop.load(Ordering::SeqCst) {
+                break;
+            }
             self.scan_all().await;
+            if self.stop.load(Ordering::SeqCst) {
+                break;
+            }
             let _ = tokio::time::timeout(SCAN_INTERVAL, self.wake.notified()).await;
         }
     }

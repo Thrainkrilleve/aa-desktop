@@ -49,6 +49,10 @@ pub fn scan_parse(text: String) -> ScanView {
     view_of(&text)
 }
 
+pub fn stop_watch() {
+    WATCHING.store(false, Ordering::SeqCst);
+}
+
 #[tauri::command]
 pub fn scan_watch(app: AppHandle, enabled: bool) -> bool {
     WATCHING.store(enabled, Ordering::SeqCst);

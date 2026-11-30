@@ -18,7 +18,45 @@ pub struct IntelHit {
     pub detail: String,
 }
 
+/// A jump, undock, or local-channel change is the pilot moving, not a report.
+pub fn is_self_status(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    lower.contains("jumping from ")
+        || lower.contains("channel changed to local")
+        || lower.contains("undocking from ")
+        || lower.contains("accepted session")
+}
+
+/// Destination system of `(None) Jumping from X to Y`, when the line has one.
+pub fn jump_destination(line: &str) -> Option<String> {
+    let lower = line.to_lowercase();
+    let marker = "jumping from ";
+    let at = lower.find(marker)?;
+    let rest = &line[at + marker.len()..];
+    let (_, to) = rest.split_once(" to ")?;
+    let name = to
+        .trim()
+        .trim_end_matches(|ch: char| matches!(ch, '.' | ',' | ';' | '\r'));
+    let name = name.split_whitespace().next()?.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// Name in `(Pilot)` after the timestamp. `(None)` is the game, not a pilot.
+pub fn line_speaker(line: &str) -> Option<String> {
+    let start = line.find("] (")? + 3;
+    let rest = &line[start..];
+    let end = rest.find(')')?;
+    let name = rest[..end].trim();
+    if name.is_empty() || name.eq_ignore_ascii_case("none") {
+        return None;
+    }
+    Some(name.to_string())
+}
+
 pub fn parse_intel(map: &Map, line: &str) -> Vec<IntelHit> {
+    if is_self_status(line) {
+        return Vec::new();
+    }
     let body = line_body(line);
     if body.is_empty() {
         return Vec::new();
@@ -27,7 +65,8 @@ pub fn parse_intel(map: &Map, line: &str) -> Vec<IntelHit> {
     if systems.is_empty() {
         return Vec::new();
     }
-    let lower = body.to_lowercase();
+    let counted = strip_stamp(&body);
+    let lower = counted.to_lowercase();
     let clear = has_word(&lower, &["clr", "clear", "empty", "nv"]);
     let capital = has_word(
         &lower,
@@ -101,6 +140,16 @@ fn hit(
         gatecamp,
         detail,
     }
+}
+
+fn strip_stamp(body: &str) -> String {
+    let trimmed = body.trim();
+    if let Some(rest) = trimmed.strip_prefix('[') {
+        if let Some(end) = rest.find(']') {
+            return rest[end + 1..].trim().to_string();
+        }
+    }
+    trimmed.to_string()
 }
 
 fn line_body(line: &str) -> String {
@@ -187,6 +236,24 @@ mod tests {
         assert_eq!(hostile.len(), 1);
         assert_eq!(hostile[0].system, "Jita");
         assert_eq!(hostile[0].count, 10);
+        let jump = "[ 2026.11.30 23:16:27 ] (None) Jumping from Hirtamon to Ansila";
+        assert!(is_self_status(jump));
+        assert_eq!(jump_destination(jump).as_deref(), Some("Ansila"));
+        assert!(line_speaker(jump).is_none());
+        assert!(
+            parse_intel(map, jump).is_empty(),
+            "a self jump is not hostile intel, even though the clock contains numbers"
+        );
+        assert!(parse_intel(
+            map,
+            "[ 2026.11.30 23:16:27 ] (Example Pilot) Jumping from Hirtamon to Ansila"
+        )
+        .is_empty());
+        assert_eq!(
+            line_speaker("[ 2026.11.30 23:16:27 ] (Example Pilot) Jumping from Hirtamon to Ansila")
+                .as_deref(),
+            Some("Example Pilot")
+        );
         assert!(hostile[0].cyno);
         assert!(hostile[0].gatecamp);
         assert!(!hostile[0].clear);

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { SoundPrefs } from "./sound-prefs";
 
 export type ServerView = {
   id: string;
@@ -221,6 +222,11 @@ export const api = {
   intelSetRules: (rules: AlertRules) => call<IntelSnapshot>("intel_set_rules", { rules }),
   intelChooseFolder: () => call<IntelSnapshot>("intel_choose_folder"),
   intelTestAlert: () => call<IntelAlert>("intel_test_alert"),
+  intelSound: (edit?: SoundEdit | null) => call<SoundPrefs>("intel_sound", { edit: edit ?? null }),
+  intelPickSound: () => call<SoundPrefs>("intel_pick_sound"),
+  intelSoundClip: (id: string) => call<string>("intel_sound_clip", { id }),
+  intelCloseToTray: () => call<boolean>("intel_close_to_tray"),
+  intelSetCloseToTray: (enabled: boolean) => call<boolean>("intel_set_close_to_tray", { enabled }),
   intelPortrait: (characterId: number) => call<string | null>("intel_portrait", { characterId }),
   intelBridges: (edit?: BridgeEdit | null) => call<AnsiblexBridge[]>("intel_bridges", { edit: edit ?? null }),
   intelSyncBridges: () => call<BridgeSync>("intel_sync_bridges"),
@@ -259,6 +265,12 @@ export type IntelAlt = {
   ship: string | null;
   jumps: number | null;
   safe: boolean;
+  active?: boolean;
+  fromYou?: number | null;
+  hostileJumps?: number | null;
+  located?: boolean;
+  updatedAt?: number | null;
+  online?: boolean;
 };
 
 export type TickerRow = {
@@ -268,7 +280,10 @@ export type TickerRow = {
   detail: string;
   at: number;
   clear: boolean;
+  history?: boolean;
 };
+
+export type ChannelWatch = { name: string; watch: boolean; alert: boolean };
 
 export type AlertRules = {
   maxJumps: number;
@@ -277,6 +292,7 @@ export type AlertRules = {
   cyno: boolean;
   sound: boolean;
   notify: boolean;
+  channels?: ChannelWatch[];
 };
 
 export type IntelSnapshot = {
@@ -478,4 +494,15 @@ export type IntelAlert = {
   sound: boolean;
   notify: boolean;
   test: boolean;
+  tone?: string;
 };
+
+export type SoundEdit = {
+  muted?: boolean | null;
+  muteMinutes?: number | null;
+  volume?: number | null;
+  hostile?: string | null;
+  capital?: string | null;
+};
+
+export type { SoundPrefs };

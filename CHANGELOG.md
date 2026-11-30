@@ -5,6 +5,21 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-30
+
+### Fixed
+
+- A self jump such as `(None) Jumping from Hirtamon to Ansila`, and Local `Channel changed` lines, only move the active character. They are not intel. The clock in a log timestamp is not a hostile count.
+- Logs already on disk when the watcher starts are history. Only lines appended after a file is first seen, and dated within two minutes, can alert.
+- The map no longer rebuilds every system on a timer. Intel snapshots are sent only when alts or the ticker change, and a frame is painted once per change.
+- Pasted Local lists and D-scans accept Windows line endings, non-breaking spaces, a missing type id, and distances like `1,234 km`, `12 AU`, and `-`.
+- An alt with no known system shows Unknown, not Safe. Distance from you and distance to a hostile are separate. The active character is marked.
+
+### Added
+
+- Mute, in the telemetry bar and the tray, and a 15, 30, or 60 minute mute, are saved on this computer. Alert sounds are generated tones, or a wav, mp3, or ogg copied into app data, with a volume slider and a preview in Settings. Capital and cyno can use a different tone from other alerts.
+- The close button quits. "Close button minimizes to the tray" is optional, and the first hide explains that Quit is in the tray menu. Tray Quit always exits, including the fly HUD.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { IntelHealth, ServerView, SessionView, WatchView } from "../lib/api";
+  import { muteLabel, silenced, type SoundPrefs } from "../lib/sound-prefs";
   import { version as packaged } from "../../package.json";
 
   let {
@@ -15,6 +16,9 @@
     onsettings,
     onhud,
     hudOpen = false,
+    sound = null,
+    onmute,
+    onmuteFor,
   }: {
     server: ServerView | null;
     session: SessionView | null;
@@ -28,7 +32,13 @@
     onsettings: () => void;
     onhud?: () => void;
     hudOpen?: boolean;
+    sound?: SoundPrefs | null;
+    onmute?: () => void;
+    onmuteFor?: (minutes: number) => void;
   } = $props();
+
+  const quiet = $derived(sound ? silenced(sound, Date.now() / 1000) : false);
+  const muteText = $derived(sound ? muteLabel(sound, Date.now() / 1000) : "Mute");
 
   const versionLabel = $derived.by(() => {
     const value = (version || packaged).trim();
@@ -101,6 +111,12 @@
     {:else}
       No server
     {/if}
+  </span>
+  <span class="telemetry-item" class:muted-on={quiet}>
+    <button class="tiny" type="button" aria-pressed={quiet} onclick={() => onmute?.()}>{muteText}</button>
+    <button class="tiny" type="button" onclick={() => onmuteFor?.(15)}>15m</button>
+    <button class="tiny" type="button" onclick={() => onmuteFor?.(30)}>30m</button>
+    <button class="tiny" type="button" onclick={() => onmuteFor?.(60)}>60m</button>
   </span>
   <button class="tiny" type="button" onclick={() => onhud?.()}>{hudOpen ? "Fly HUD on" : "Fly HUD"}</button>
   <button

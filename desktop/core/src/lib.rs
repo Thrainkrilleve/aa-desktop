@@ -34,6 +34,7 @@ mod redact;
 mod route;
 mod scan;
 mod schematic;
+mod sounds;
 mod url_policy;
 mod watcher;
 mod wormhole;
@@ -72,6 +73,10 @@ pub use route::{
 };
 pub use scan::{classify, parse_dscan, parse_local, ship_class, DscanReport, ScanKind};
 pub use schematic::{layout_region, Schematic, SchematicCard, SchematicLink};
+pub use sounds::{
+    acceptable_audio, audio_data_url, bundled_wav, clamp_volume, mute_deadline, silenced, tone_id,
+    SoundPrefs, CUSTOM, DEEP, PING, SOFT,
+};
 pub use url_policy::ADMIN_PATH;
 pub use watcher::{GamelogWatcher, WatchState, WatchStatus, WatchView, SCAN_INTERVAL};
 pub use wormhole::{
