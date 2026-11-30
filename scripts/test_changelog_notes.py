@@ -41,7 +41,8 @@ def test_missing_section_uses_the_tag_message():
 
 def test_repo_changelog_has_the_shipped_versions():
     text = (Path(__file__).resolve().parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
-    for version in ("Unreleased", "0.2.0", "0.1.0"):
+    assert changelog_section(text, "Unreleased") is None
+    for version in ("0.3.0", "0.2.0", "0.1.0"):
         body = changelog_section(text, version)
         assert body
         assert body.startswith("###")

@@ -5,6 +5,8 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
 ### Added
 
 - `GET /me` reports staff, superuser, Core groups, and the signed-in user's securegroups memberships when that app is installed.
@@ -13,6 +15,7 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 - A prompt when the signed-in account has no main character or looks like a Guest alt, with a way to sign in again or continue.
 - Command Deck Auth Apps come from the launcher links the account can see. Admin opens only for staff and superusers. Native Pilot Stats appears only when `/modules` lists it.
 - GitHub Releases and the in-app updater take their notes from this changelog.
+- Orbital Crest icon set for the Windows, Linux, and macOS bundles, also shown in the Command Deck sidebar.
 
 ## [0.2.0] - 2026-11-29
 
