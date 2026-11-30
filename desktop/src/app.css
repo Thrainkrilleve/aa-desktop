@@ -127,6 +127,21 @@ input[type="url"] {
   margin: 0;
 }
 
+.who .brand {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0 0 0.5rem;
+  font-weight: 650;
+}
+
+.mark {
+  width: 26px;
+  height: 26px;
+  display: block;
+  flex: none;
+}
+
 .host {
   color: #9aabbe;
   font-size: 0.85rem;
