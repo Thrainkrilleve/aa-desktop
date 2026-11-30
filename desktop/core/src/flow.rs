@@ -581,10 +581,41 @@ async fn a_refresh_outage_keeps_the_saved_token_for_the_next_launch() {
     mock.fail_refresh.store(0, Ordering::SeqCst);
     let session = restarted.session().await.unwrap();
     assert!(session.signed_in);
+    assert_eq!(session.username.as_deref(), Some("pilot"));
+    assert_eq!(session.main_character.as_deref(), Some("Pilot One"));
+    assert!(!restarted.launcher().await.unwrap().is_empty());
     assert_eq!(
         store.get(&id).unwrap().as_deref(),
         Some("example-refresh-token-2")
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_token_that_appears_after_a_miss_still_restores_server_info() {
+    let mock = spawn_mock(false);
+    let dir = std::env::temp_dir().join(format!("aa-desktop-late-token-{}", uuid::Uuid::new_v4()));
+    let store = Arc::new(MemoryStore::new());
+    let app = App::with_store(&dir, store.clone(), true).unwrap();
+    app.set_allow_http_localhost(true).unwrap();
+    app.add_server("Example", &mock.origin).await.unwrap();
+    sign_in_example(&app, &mock).await;
+    let id = app.list_servers()[0].id.to_string();
+    let saved = store.get(&id).unwrap().unwrap();
+
+    // Same as a launch that looked before the credential was readable.
+    store.delete(&id).unwrap();
+    let restarted = App::with_store(&dir, store.clone(), true).unwrap();
+    let missed = restarted.session().await.unwrap();
+    assert!(!missed.signed_in);
+
+    store.set(&id, &saved).unwrap();
+    let session = restarted.session().await.unwrap();
+    assert!(session.signed_in, "a later keychain read must sign back in");
+    assert_eq!(session.username.as_deref(), Some("pilot"));
+    assert_eq!(session.main_character.as_deref(), Some("Pilot One"));
+    assert_eq!(session.groups, vec!["Members".to_string()]);
+    assert!(!restarted.launcher().await.unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

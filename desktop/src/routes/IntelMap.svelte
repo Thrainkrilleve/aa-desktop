@@ -29,6 +29,8 @@
   let layersOpen = $state(false);
   let canvas = $state<HTMLCanvasElement | null>(null);
 
+  const rows = $derived((ticker ?? []).filter((row) => row && typeof row.system === "string"));
+
   const regions = $derived.by(() => {
     const names = new Set<string>();
     for (const system of chart?.systems ?? []) {
@@ -75,7 +77,7 @@
     gates: boolean,
     hostiles: boolean,
   ) {
-    if (!surface || !loaded) {
+    if (!surface || !loaded || !Array.isArray(loaded.systems) || !Array.isArray(loaded.links)) {
       return;
     }
     const context = surface.getContext("2d");
@@ -181,6 +183,7 @@
 </script>
 
 <div class="intel">
+  <h2>Intel & Map</h2>
   <div class="intel-bar">
     <input type="search" placeholder="System or region" bind:value={query} />
     <select bind:value={region}>
@@ -199,11 +202,11 @@
   <div class="intel-drawer">
     <section>
       <h2>Intel Ticker (Live)</h2>
-      {#if ticker.length === 0}
+      {#if rows.length === 0}
         <p class="muted">No intel lines yet.</p>
       {:else}
         <ul class="ticker">
-          {#each ticker as row (`${row.at}-${row.system}-${row.detail}`)}
+          {#each rows as row (`${row.at}-${row.system}-${row.detail}`)}
             <li class:clear={row.clear} class:hot={row.jumps !== null && row.jumps <= (rules?.maxJumps ?? 5)}>
               <span class="jump">{row.clear ? "clr" : row.jumps === null ? "—" : `${row.jumps}j`}</span>
               {row.system} · {row.detail} · {age(row.at)}

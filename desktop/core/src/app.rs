@@ -663,10 +663,11 @@ impl App {
     /// The session for `profile`, restoring it from the keychain if there is
     /// none in memory.
     ///
-    /// A confirmed miss (nothing saved, or the refresh token was revoked) is
-    /// remembered for this process. A network failure is not: the token stays
-    /// in the keychain and the next call tries again. One call also retries a
-    /// few times, so a blip at startup does not look like a signed-out server.
+    /// A revoked refresh token is remembered for this process. A missing
+    /// token is not: the next call reads the keychain again, so a token that
+    /// shows up after the first look still restores the session. A network
+    /// failure is not remembered either. One call also retries a few times,
+    /// so a blip at startup does not look like a signed-out server.
     async fn resume(&self, profile: &ServerProfile) -> SessionView {
         if let Some(view) = self.cached_session(profile.id) {
             return view;
@@ -693,7 +694,9 @@ impl App {
             }
         };
         let Some(refresh) = refresh else {
-            self.resumed.lock().expect("resumed").insert(profile.id);
+            // A miss is not remembered. A token that is readable a moment
+            // later (keychain not ready, or the first read raced the write)
+            // must still restore. Revoked tokens are the ones that stick.
             return signed_out(None);
         };
         let mut last = String::new();

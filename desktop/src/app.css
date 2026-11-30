@@ -68,11 +68,37 @@ input[type="url"] {
   display: grid;
   grid-template-columns: 64px 232px minmax(0, 1fr) 280px;
   grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "servers nav workspace inspector"
+    "telemetry telemetry telemetry telemetry";
   height: 100%;
 }
 
 .deck.inspector-closed {
   grid-template-columns: 64px 232px minmax(0, 1fr);
+  grid-template-areas:
+    "servers nav workspace"
+    "telemetry telemetry telemetry";
+}
+
+.server-rail {
+  grid-area: servers;
+}
+
+.module-rail {
+  grid-area: nav;
+}
+
+.workspace {
+  grid-area: workspace;
+}
+
+.inspector {
+  grid-area: inspector;
+}
+
+.telemetry {
+  grid-area: telemetry;
 }
 
 .server-rail,
@@ -242,7 +268,6 @@ input[type="url"] {
 }
 
 .telemetry {
-  grid-column: 1 / -1;
   display: flex;
   gap: 1.25rem;
   align-items: center;

@@ -2,6 +2,8 @@
   import { onDestroy, onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { beep } from "./lib/beep";
+  import { followNav, showsIntelDeck } from "./lib/navigate";
+  import { keepSession, restoreOnLaunch, shouldLoadServerInfo } from "./lib/restore";
   import {
     api,
     type LauncherLink,
@@ -65,6 +67,9 @@
   let intelHealth = $state<IntelHealth | null>(null);
   let alertText = $state("");
   let unlistens: Array<() => void> = [];
+  let workspace = $state<HTMLElement | null>(null);
+  let restoring = $state(true);
+  let restoreEpoch = 0;
   let watch = $state<WatchView | null>(null);
   let route = $state<Route>("dashboard");
   let sessionFocus = $state(0);
@@ -171,15 +176,21 @@
       await refreshUpdate();
       try {
         config = await api.runtimeConfig();
-        await refreshServers();
-        if (active) {
-          await refreshSession();
-        } else {
-          session = await api.session();
+        const epoch = restoreEpoch;
+        const restored = await restoreOnLaunch({
+          servers: () => api.listServers(),
+          session: () => api.session(),
+        });
+        servers = restored.servers;
+        session = keepSession(session, restored.session, epoch !== restoreEpoch);
+        if (session && shouldLoadServerInfo(session)) {
+          await loadSignedIn();
         }
         await refreshWatch();
       } catch (caught) {
         fail(caught);
+      } finally {
+        restoring = false;
       }
     })();
     void api.intelSnapshot().then(applyIntel).catch(() => {});
@@ -197,6 +208,14 @@
         alertText = `${event.payload.jumps}j ${event.payload.system} · ${event.payload.detail}`;
         if (event.payload.sound) {
           beep();
+        }
+      }),
+      listen<SessionView>("auth-session", (event) => {
+        restoreEpoch += 1;
+        session = event.payload;
+        restoring = false;
+        if (shouldLoadServerInfo(event.payload)) {
+          void loadSignedIn().catch((caught) => fail(caught));
         }
       }),
     ]).then((stops) => {
@@ -516,6 +535,7 @@
   <ModuleRail
     server={active}
     {session}
+    {restoring}
     {route}
     {links}
     {modules}
@@ -523,7 +543,8 @@
     alts={intelAlts}
     updateReady={Boolean(update?.available)}
     onnavigate={(next) => {
-      route = next;
+      route = followNav(next);
+      workspace?.scrollTo(0, 0);
     }}
     onadmin={openAdmin}
     onstatus={openStatus}
@@ -536,7 +557,7 @@
       }
     }}
   />
-  <main class="workspace">
+  <main class="workspace" bind:this={workspace} data-route={route}>
     <div class="workspace-bar">
       <button onclick={() => (inspectorOpen = !inspectorOpen)}>
         {inspectorOpen ? "Hide inspector" : "Show inspector"}
@@ -612,7 +633,7 @@
       {#key compareIds.join("-")}
         <Compare ids={compareIds} onapprove={approveRead} />
       {/key}
-    {:else if route === "intel"}
+    {:else if showsIntelDeck(route)}
       <IntelMap alts={intelAlts} {ticker} rules={intelRules} onrules={saveRules} />
     {:else if route === "local"}
       <LocalScan alts={intelAlts} />
