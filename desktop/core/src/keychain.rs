@@ -41,7 +41,14 @@ pub struct OsKeychain;
 
 impl RefreshTokenStore for OsKeychain {
     fn get(&self, profile_id: &str) -> Result<Option<String>, KeychainError> {
-        load_token(self, profile_id)
+        match load_token(self, profile_id) {
+            Ok(value) => Ok(value),
+            Err(error) => match entry(profile_id)?.get_password() {
+                Ok(text) => Ok(Some(token_from_text(&text)?)),
+                Err(keyring::Error::NoEntry) => Err(error),
+                Err(err) => Err(map_error(err)),
+            },
+        }
     }
 
     fn set(&self, profile_id: &str, token: &str) -> Result<(), KeychainError> {
@@ -123,12 +130,39 @@ fn load_token(blobs: &impl SecretBlobs, profile_id: &str) -> Result<Option<Strin
         }
         return Ok(Some(unpack_token(&parts)?));
     }
-    if let Some(token) = legacy_utf16(&first) {
-        return Ok(Some(token));
+    if let Some(text) = legacy_utf16(&first) {
+        return Ok(Some(token_from_text(&text)?));
+    }
+    if let Ok(text) = std::str::from_utf8(&first) {
+        if let Ok(token) = token_from_text(text) {
+            return Ok(Some(token));
+        }
     }
     Err(KeychainError::Failed(
         "the saved sign-in could not be read".to_string(),
     ))
+}
+
+/// A credential written by `set_password` comes back as text. That text is
+/// either the refresh token itself, or the chunk header if the blob was
+/// stored as UTF-16.
+fn token_from_text(text: &str) -> Result<String, KeychainError> {
+    if text.as_bytes().starts_with(MAGIC) {
+        let (index, count, payload) = parse_chunk(text.as_bytes())?;
+        if index != 0 || count != 1 {
+            return Err(KeychainError::Failed(
+                "the saved sign-in is incomplete".to_string(),
+            ));
+        }
+        return String::from_utf8(payload.to_vec())
+            .map_err(|_| KeychainError::Failed("the saved sign-in could not be read".to_string()));
+    }
+    if text.is_empty() || text.chars().any(char::is_whitespace) {
+        return Err(KeychainError::Failed(
+            "the saved sign-in could not be read".to_string(),
+        ));
+    }
+    Ok(text.to_string())
 }
 
 fn delete_token(blobs: &impl SecretBlobs, profile_id: &str) -> Result<(), KeychainError> {
@@ -378,6 +412,19 @@ mod tests {
             .lock()
             .expect("blobs")
             .insert(id.to_string(), legacy);
+        assert_eq!(
+            load_token(&store, id).unwrap().as_deref(),
+            Some("example-refresh-token")
+        );
+        let packed: Vec<u8> = "aad2:0:1:example-refresh-token"
+            .encode_utf16()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        store
+            .items
+            .lock()
+            .expect("blobs")
+            .insert(id.to_string(), packed);
         assert_eq!(
             load_token(&store, id).unwrap().as_deref(),
             Some("example-refresh-token")

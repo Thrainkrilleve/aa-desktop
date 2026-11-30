@@ -1,11 +1,13 @@
 <script lang="ts">
   import type { IntelAlt, LauncherLink, ModuleView, ServerView, SessionView, WatchView } from "../lib/api";
   import { api } from "../lib/api";
+  import { followNav } from "../lib/navigate";
   import { routeTitle, type Route } from "../lib/routes";
 
   let {
     server,
     session,
+    restoring = false,
     route,
     links,
     modules,
@@ -19,6 +21,7 @@
   }: {
     server: ServerView | null;
     session: SessionView | null;
+    restoring?: boolean;
     route: Route;
     links: LauncherLink[];
     modules: ModuleView[];
@@ -94,6 +97,8 @@
           <span class="badge">{group.name}</span>
         {/each}
       </p>
+    {:else if restoring}
+      <p class="role">Restoring session…</p>
     {:else}
       <p class="role">Not signed in</p>
     {/if}
@@ -103,7 +108,7 @@
   <button class={itemClass("dashboard")} aria-current={current("dashboard")} onclick={() => onnavigate("dashboard")}>
     Overview
   </button>
-  <button class={itemClass("intel")} aria-current={current("intel")} onclick={() => onnavigate("intel")}>
+  <button type="button" class={itemClass("intel")} aria-current={current("intel")} onclick={() => onnavigate(followNav("intel"))}>
     Intel & Map
   </button>
   <button class={itemClass("local")} aria-current={current("local")} onclick={() => onnavigate("local")}>

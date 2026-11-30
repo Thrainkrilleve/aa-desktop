@@ -15,7 +15,7 @@ mod updates;
 
 use aa_desktop_core::{App, GamelogWatcher};
 use std::sync::Arc;
-use tauri::{Manager, WindowEvent};
+use tauri::{Emitter, Manager, WindowEvent};
 
 /// Passed by the OS autostart entry; the app then starts hidden in the tray.
 pub const BACKGROUND_ARG: &str = "--background";
@@ -52,8 +52,23 @@ pub fn run() {
             app.manage(Arc::clone(&intel_state));
             intel::spawn(app.handle().clone(), Arc::clone(&intel_state));
             let restoring = Arc::clone(&core);
+            let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                restoring.resume_saved().await;
+                // The window can ask for the session before the network is
+                // ready. Try again a little later and tell the UI each time,
+                // so a saved refresh token does not look like a signed-out account.
+                for delay in [0_u64, 2, 6] {
+                    if delay > 0 {
+                        tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+                    }
+                    restoring.resume_saved().await;
+                    if let Ok(view) = restoring.session().await {
+                        // Emit every pass. The first event can land before the
+                        // page is listening, and a signed-in session must not
+                        // be the last thing the window never hears.
+                        let _ = handle.emit("auth-session", &view);
+                    }
+                }
             });
             tauri::async_runtime::spawn(watcher.run());
             tray::build(app.handle())?;

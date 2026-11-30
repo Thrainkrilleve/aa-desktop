@@ -5,6 +5,13 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-11-30
+
+### Fixed
+
+- Intel & Map opens from the sidebar even when no Alliance Auth server is signed in, and the workspace scrolls to that view.
+- A refresh token already in the OS keychain restores the session after launch. A first look that misses the token or runs before the network is up does not stick, and the window loads server info when the restore finishes.
+
 ## [0.4.1] - 2026-11-29
 
 ### Fixed
