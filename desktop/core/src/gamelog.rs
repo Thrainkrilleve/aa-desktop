@@ -315,7 +315,10 @@ pub fn parser_behind(record: &FileRecord, server: Option<u32>) -> bool {
     }
 }
 
-pub fn decide(
+/// The decision when the server has not reported a parser version. Tests
+/// cover this path; the watcher calls [`decide_parsed`] with the live version.
+#[cfg(test)]
+fn decide(
     file: &LogFile,
     record: Option<&FileRecord>,
     owned: &HashSet<String>,
@@ -529,7 +532,9 @@ pub fn session_path(value: Option<&str>) -> Option<String> {
 
 /// Session id from a Pilot Stats session path the upload response returned.
 /// Accepts `/pilotstats/sessions/<id>/` and the older `/pilotstats/session/<id>/`.
-pub fn session_id(path: Option<&str>) -> Option<i64> {
+/// The shell keeps the path and opens it in the browser; only tests need the id.
+#[cfg(test)]
+fn session_id(path: Option<&str>) -> Option<i64> {
     let path = path?;
     let rest = path
         .strip_prefix("/pilotstats/sessions/")
