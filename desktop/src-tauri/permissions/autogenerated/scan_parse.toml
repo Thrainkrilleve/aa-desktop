@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scan-parse"
+description = "Enables the scan_parse command without any pre-configured scope."
+commands.allow = ["scan_parse"]
+
+[[permission]]
+identifier = "deny-scan-parse"
+description = "Denies the scan_parse command without any pre-configured scope."
+commands.deny = ["scan_parse"]

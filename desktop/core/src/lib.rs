@@ -19,6 +19,7 @@ mod intel_parse;
 mod keychain;
 mod links;
 mod local_chat;
+mod local_intel;
 mod loopback;
 mod modules;
 mod new_eden;
@@ -30,6 +31,7 @@ mod portraits;
 mod profiles;
 mod redact;
 mod route;
+mod scan;
 mod url_policy;
 mod watcher;
 mod wormhole;
@@ -44,6 +46,11 @@ pub use app::{
 pub use gamelog::RecentResult;
 pub use intel_hub::{default_log_root, AltView, IntelHealth, IntelHub, TickerRow};
 pub use keychain::{KeychainError, OsKeychain, RefreshTokenStore};
+pub use local_intel::{
+    assemble_pilots, interpret_affiliation, interpret_ids, interpret_names, limited_message,
+    post_public, zkill_entity_url, PilotAffiliation, AFFILIATION_URL, IDS_URL, LOCAL_USER_AGENT,
+    NAMES_URL,
+};
 pub use modules::{
     ModuleBody, ModuleError, ModuleMethod, ModuleResponse, ModuleScopeView, ModuleView,
 };
@@ -57,6 +64,7 @@ pub use route::{
     merge_bridges, parse_bridges, parse_esi_bridge_report, plan_route, remove_bridge,
     replace_esi_bridges, AnsiblexBridge, EsiBridgeReport, RouteHop, RouteMode, RoutePlan,
 };
+pub use scan::{classify, parse_dscan, parse_local, ship_class, DscanReport, ScanKind};
 pub use url_policy::ADMIN_PATH;
 pub use watcher::{GamelogWatcher, WatchState, WatchStatus, WatchView, SCAN_INTERVAL};
 pub use wormhole::{

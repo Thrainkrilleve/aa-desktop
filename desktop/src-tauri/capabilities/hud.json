@@ -1,0 +1,12 @@
+{
+  "identifier": "hud",
+  "description": "Fly HUD strip. It listens for state, can drag, and can focus or close itself. No filesystem, shell, or HTTP plugin.",
+  "windows": ["hud"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:window:allow-start-dragging",
+    "core:window:allow-close",
+    "allow-hud-focus-main",
+    "allow-hud-dismiss"
+  ]
+}

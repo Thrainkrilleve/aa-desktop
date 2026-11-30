@@ -51,6 +51,14 @@ fn main() {
             "intel_activity",
             "intel_open_zkill",
             "intel_wormholes",
+            "scan_parse",
+            "scan_watch",
+            "scan_resolve",
+            "scan_open",
+            "hud_set_open",
+            "hud_focus_main",
+            "hud_dismiss",
+            "hud_publish",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

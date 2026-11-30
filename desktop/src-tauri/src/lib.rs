@@ -9,7 +9,9 @@
 #![forbid(unsafe_code)]
 
 mod commands;
+mod hud;
 mod intel;
+mod scan;
 mod tray;
 mod updates;
 
@@ -51,6 +53,7 @@ pub fn run() {
             let intel_state = Arc::new(intel::IntelState::load(&config, &data));
             app.manage(Arc::clone(&intel_state));
             intel::spawn(app.handle().clone(), Arc::clone(&intel_state));
+            app.manage(hud::StateConfig(config.clone()));
             let restoring = Arc::clone(&core);
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -84,8 +87,17 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     // Keep running in the tray; Quit is in the tray menu.
+                    // The fly strip is closed too, so it is not left on screen.
                     api.prevent_close();
+                    hud::close_hud(window.app_handle());
                     let _ = window.hide();
+                }
+            }
+            if let WindowEvent::Moved(position) = event {
+                if window.label() == "hud" {
+                    if let Ok(dir) = window.app_handle().path().app_config_dir() {
+                        hud::remember_position(&dir, position.x as f64, position.y as f64);
+                    }
                 }
             }
         })
@@ -135,6 +147,14 @@ pub fn run() {
             intel::intel_activity,
             intel::intel_open_zkill,
             intel::intel_wormholes,
+            scan::scan_parse,
+            scan::scan_watch,
+            scan::scan_resolve,
+            scan::scan_open,
+            hud::hud_set_open,
+            hud::hud_focus_main,
+            hud::hud_dismiss,
+            hud::hud_publish,
         ])
         .run(tauri::generate_context!())
         .expect("AA Desktop failed to start");

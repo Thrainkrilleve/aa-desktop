@@ -44,6 +44,8 @@
   import Inspector, { type Selection } from "./shell/Inspector.svelte";
   import ModuleRail from "./shell/ModuleRail.svelte";
   import ServerRail from "./shell/ServerRail.svelte";
+  import type { HudView } from "./lib/hud";
+  import FlyHud from "./shell/FlyHud.svelte";
   import TelemetryBar from "./shell/TelemetryBar.svelte";
 
   let servers = $state<ServerView[]>([]);
@@ -72,6 +74,11 @@
   let restoreEpoch = 0;
   let watch = $state<WatchView | null>(null);
   let route = $state<Route>("dashboard");
+  let flyOnly = $state(typeof window !== "undefined" && new URLSearchParams(window.location.search).get("fly") === "1");
+  let hudOpen = $state(false);
+  let nextHop = $state("");
+  let hudSecurity = $state(0);
+  let hudRegion = $state("");
   let sessionFocus = $state(0);
   let fleetFocus = $state(0);
   let compareIds = $state<number[]>([]);
@@ -160,6 +167,28 @@
     }
   });
 
+  const hudView = $derived.by((): HudView => {
+    const alt = intelAlts.find((item) => item.systemName) ?? intelAlts[0];
+    const hostile = ticker.find((row) => !row.clear);
+    return {
+      alt: alt?.name ?? "",
+      system: alt?.systemName ?? "",
+      security: hudSecurity,
+      region: hudRegion,
+      hostileJumps: hostile?.jumps ?? null,
+      hostileText: hostile ? `${hostile.system} · ${hostile.detail}` : "",
+      nextHop,
+    };
+  });
+
+  $effect(() => {
+    if (!hudOpen || flyOnly) {
+      return;
+    }
+    const view = hudView;
+    void api.hudPublish(view).catch(() => {});
+  });
+
   onMount(() => {
     const media = window.matchMedia("(max-width: 1080px)");
     const applyWidth = () => {
@@ -209,6 +238,9 @@
         if (event.payload.sound) {
           beep();
         }
+      }),
+      listen("hud-closed", () => {
+        hudOpen = false;
       }),
       listen<SessionView>("auth-session", (event) => {
         restoreEpoch += 1;
@@ -510,6 +542,15 @@
     }
   }
 
+  async function toggleHud() {
+    hudOpen = !hudOpen;
+    try {
+      hudOpen = await api.hudSetOpen(hudOpen);
+    } catch {
+      hudOpen = false;
+    }
+  }
+
   async function openStatus() {
     error = "";
     try {
@@ -530,6 +571,9 @@
   }
 </script>
 
+{#if flyOnly}
+  <FlyHud />
+{:else}
 <div class="deck" class:inspector-closed={!inspectorOpen}>
   <ServerRail {servers} onselect={select} onadd={addServer} />
   <ModuleRail
@@ -634,7 +678,21 @@
         <Compare ids={compareIds} onapprove={approveRead} />
       {/key}
     {:else if showsIntelDeck(route)}
-      <IntelMap alts={intelAlts} {ticker} rules={intelRules} onrules={saveRules} signedIn={session?.signedIn ?? false} />
+      <IntelMap
+        alts={intelAlts}
+        {ticker}
+        rules={intelRules}
+        onrules={saveRules}
+        signedIn={session?.signedIn ?? false}
+        onhud={toggleHud}
+        onroute={(hop) => (nextHop = hop)}
+        onplace={(security, region) => {
+          if (hudSecurity !== security || hudRegion !== region) {
+            hudSecurity = security;
+            hudRegion = region;
+          }
+        }}
+      />
     {:else if route === "local"}
       <LocalScan alts={intelAlts} />
     {:else if route === "timers"}
@@ -714,5 +772,8 @@
     onsettings={() => {
       route = "settings";
     }}
+    onhud={toggleHud}
+    hudOpen={hudOpen}
   />
 </div>
+{/if}

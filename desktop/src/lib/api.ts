@@ -230,6 +230,14 @@ export const api = {
   intelActivity: () => call<ActivityView>("intel_activity"),
   intelOpenZkill: (systemId: number) => call<void>("intel_open_zkill", { systemId }),
   intelWormholes: (edit?: WormholeEdit | null) => call<WormholeView>("intel_wormholes", { edit: edit ?? null }),
+  scanParse: (text: string) => call<ScanCapture>("scan_parse", { text }),
+  scanWatch: (enabled: boolean) => call<boolean>("scan_watch", { enabled }),
+  scanResolve: (names: string[]) => call<LocalView>("scan_resolve", { names }),
+  scanOpen: (kind: string, id: number) => call<void>("scan_open", { kind, id }),
+  hudSetOpen: (open: boolean) => call<boolean>("hud_set_open", { open }),
+  hudFocusMain: () => call<void>("hud_focus_main"),
+  hudDismiss: () => call<void>("hud_dismiss"),
+  hudPublish: (view: HudView) => call<void>("hud_publish", { view }),
 };
 
 export type IntelHealth = {
@@ -370,6 +378,58 @@ export type SystemCard = {
   alts: AltJump[];
   hits: TickerRow[];
   kills: number;
+};
+
+export type DscanHit = {
+  typeId: number;
+  name: string;
+  group: string;
+  className: string;
+  distanceM: number | null;
+  onGrid: boolean;
+};
+
+export type ClassCount = {
+  className: string;
+  count: number;
+};
+
+export type DscanReport = {
+  hits: DscanHit[];
+  classes: ClassCount[];
+  onGrid: number;
+  offGrid: number;
+  summary: string;
+};
+
+export type ScanCapture =
+  | { kind: "dscan"; report: DscanReport }
+  | { kind: "local"; names: string[] }
+  | { kind: "unknown" };
+
+export type PilotAffiliation = {
+  name: string;
+  characterId: number | null;
+  corporationId: number | null;
+  corporation: string | null;
+  allianceId: number | null;
+  alliance: string | null;
+  hostile: boolean;
+};
+
+export type LocalView = {
+  pilots: PilotAffiliation[];
+  error: string | null;
+};
+
+export type HudView = {
+  alt: string;
+  system: string;
+  security: number;
+  region: string;
+  hostileJumps: number | null;
+  hostileText: string;
+  nextHop: string;
 };
 
 export type IntelAlert = {
