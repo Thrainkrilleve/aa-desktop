@@ -81,7 +81,10 @@ test("Intel & Map renders duplicate ticker rows without throwing", async () => {
   assert.match(text, /Intel & Map/);
   assert.match(text, /Jita/);
   assert.match(text, /hostile/);
+  assert.ok(target.querySelector('[aria-label="Zoom in"]'));
+  assert.ok(target.querySelector('[aria-label="Zoom out"]'));
   assert.match(text, /Zoom to fit/);
+  assert.match(text, /Sync from ESI/);
   assert.match(text, /Reset view/);
   assert.match(text, /Focus alt/);
   assert.match(text, /Shortest/);

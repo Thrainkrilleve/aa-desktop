@@ -5,6 +5,16 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-30
+
+### Fixed
+
+- The New Eden map opens fitted to every system and the wheel zooms in as well as out. Region names show while zoomed out, and system names appear as you move in.
+
+### Added
+
+- Sync from ESI asks the Alliance Auth bridge for Ansiblex jump gates on the signed-in account and keeps pasted bridges. The bridge is 0.3.1. A missing EVE token scope is named instead of failing silently.
+
 ## [0.5.0] - 2026-11-30
 
 ### Added

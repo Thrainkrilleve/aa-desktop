@@ -18,14 +18,20 @@
   import {
     bandClass,
     bandColor,
+    clampScale,
     fitCamera,
+    focusScale,
+    limitsForFit,
     panBy,
     project,
     regionCenters,
     securityText,
+    showRegionNames,
+    showSystemNames,
     suggestSystems,
     zoomAt,
     type Camera,
+    type ScaleLimits,
   } from "../lib/map-view";
   import { defaultOrigin, jumpLabel, stepText } from "../lib/route-ui";
 
@@ -34,11 +40,13 @@
     ticker,
     rules,
     onrules,
+    signedIn = false,
   }: {
     alts: IntelAlt[];
     ticker: TickerRow[];
     rules: AlertRules | null;
     onrules: (rules: AlertRules) => void;
+    signedIn?: boolean;
   } = $props();
 
   let chart = $state<MapChart | null>(null);
@@ -55,6 +63,10 @@
   let bridgesOpen = $state(false);
   let canvas = $state<HTMLCanvasElement | null>(null);
   let camera = $state<Camera>({ x: 0, y: 0, scale: 1 });
+  let fitScale = $state(1);
+  let limits = $state<ScaleLimits>({ min: 0.5, max: 80 });
+  let bridgeNote = $state("");
+  let syncedWhileSignedIn = false;
   let centers = $state<{ name: string; x: number; y: number }[]>([]);
   let selectedId = $state<number | null>(null);
   let card = $state<SystemCard | null>(null);
@@ -103,7 +115,10 @@
     void api.intelMap().then((loaded) => {
       chart = loaded;
       centers = regionCenters(loaded.systems);
-      camera = fitAll(loaded);
+      const framed = frame(loaded, "All New Eden");
+      fitScale = framed.scale;
+      limits = limitsForFit(framed.scale);
+      camera = framed;
     }).catch(() => {
       chart = null;
     });
@@ -118,7 +133,7 @@
       }
       event.preventDefault();
       const [x, y] = localPoint(surface, event.clientX, event.clientY);
-      camera = zoomAt(camera, x, y, surface.width, surface.height, event.deltaY < 0 ? 1.12 : 1 / 1.12);
+      camera = zoomAt(camera, x, y, surface.width, surface.height, event.deltaY < 0 ? 1.12 : 1 / 1.12, limits);
     };
     surface?.addEventListener("wheel", wheel, { passive: false });
     const beat = setInterval(() => {
@@ -144,8 +159,20 @@
     followedId = id;
     const system = chart.systems.find((item) => item.id === id);
     if (system) {
-      camera = { x: system.x, y: system.y, scale: 8 };
+      camera = { x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) };
     }
+  });
+
+  $effect(() => {
+    if (!signedIn) {
+      syncedWhileSignedIn = false;
+      return;
+    }
+    if (syncedWhileSignedIn) {
+      return;
+    }
+    syncedWhileSignedIn = true;
+    void syncFromEsi();
   });
 
   $effect(() => {
@@ -173,13 +200,13 @@
     draw();
   });
 
-  function fitAll(loaded: MapChart): Camera {
+  function frame(loaded: MapChart, regionName: string): Camera {
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (const system of loaded.systems) {
-      if (region !== "All New Eden" && system.region !== region) {
+      if (regionName !== "All New Eden" && system.region !== regionName) {
         continue;
       }
       minX = Math.min(minX, system.x);
@@ -190,13 +217,30 @@
     if (!Number.isFinite(minX)) {
       return { x: 0, y: 0, scale: 1 };
     }
-    return fitCamera(minX, minY, maxX, maxY, 900, 460);
+    const width = canvas?.width ?? 900;
+    const height = canvas?.height ?? 460;
+    const fitted = fitCamera(minX, minY, maxX, maxY, width, height);
+    if (regionName === "All New Eden") {
+      return fitted;
+    }
+    return { ...fitted, scale: clampScale(fitted.scale, limits) };
+  }
+
+  function fitAll(loaded: MapChart): Camera {
+    return frame(loaded, region);
+  }
+
+  function zoomBy(factor: number) {
+    if (!canvas) {
+      return;
+    }
+    camera = zoomAt(camera, canvas.width / 2, canvas.height / 2, canvas.width, canvas.height, factor, limits);
   }
 
   function resetView() {
     region = "All New Eden";
     if (chart) {
-      camera = fitAll(chart);
+      camera = frame(chart, "All New Eden");
     }
   }
 
@@ -208,7 +252,7 @@
     }
     follow = true;
     followedId = system.id;
-    camera = { x: system.x, y: system.y, scale: 8 };
+    camera = { x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) };
   }
 
   function localPoint(surface: HTMLCanvasElement, clientX: number, clientY: number): [number, number] {
@@ -310,6 +354,18 @@
   async function addBridges() {
     bridges = await api.intelBridges({ paste: bridgePaste });
     bridgePaste = "";
+  }
+
+  async function syncFromEsi() {
+    bridgeNote = "";
+    try {
+      const synced = await api.intelSyncBridges();
+      bridges = synced.bridges;
+      const scopes = synced.scopesNeeded.length > 0 ? ` Needs ${synced.scopesNeeded.join(" and ")}.` : "";
+      bridgeNote = `${synced.error ?? ""}${scopes}`.trim();
+    } catch (caught) {
+      bridgeNote = caught instanceof Error ? caught.message : "jump bridges could not be synced";
+    }
   }
 
   async function dropBridge(bridge: AnsiblexBridge) {
@@ -470,7 +526,7 @@
       context.beginPath();
       context.arc(at[0], at[1], hit || system.id === selectedId ? 3.2 : 1.5, 0, Math.PI * 2);
       context.fill();
-      if (camera.scale >= 6) {
+      if (showSystemNames(camera.scale, fitScale)) {
         const cell = `${Math.floor(at[0] / 52)}:${Math.floor(at[1] / 16)}`;
         const important = system.id === selectedId || hit;
         if (important || !labelGrid.has(cell)) {
@@ -483,7 +539,7 @@
       }
     }
     context.globalAlpha = 1;
-    if (camera.scale < 3) {
+    if (showRegionNames(camera.scale, fitScale)) {
       context.fillStyle = "#9AABBE";
       context.font = "12px Segoe UI, sans-serif";
       for (const center of centers) {
@@ -577,6 +633,8 @@
       <label class="check"><input type="checkbox" bind:checked={showKills} /> zKill Activity</label>
       <label class="check"><input type="checkbox" bind:checked={showHoles} /> Wormhole chains</label>
     {/if}
+    <button class="tiny" type="button" onclick={() => zoomBy(1.12)} aria-label="Zoom in">+</button>
+    <button class="tiny" type="button" onclick={() => zoomBy(1 / 1.12)} aria-label="Zoom out">−</button>
     <button class="tiny" type="button" onclick={() => chart && (camera = fitAll(chart))}>Zoom to fit</button>
     <button class="tiny" type="button" onclick={resetView}>Reset view</button>
     <button class="tiny" type="button" onclick={focusAlt}>Focus alt</button>
@@ -672,7 +730,11 @@
   <details class="fold" bind:open={bridgesOpen}>
     <summary>Ansiblex jump bridges</summary>
     <textarea bind:value={bridgePaste} rows="3" placeholder="Jita » Perimeter"></textarea>
-    <button type="button" onclick={addBridges}>Add bridges</button>
+    <div class="row">
+      <button type="button" onclick={addBridges}>Add bridges</button>
+      <button type="button" onclick={syncFromEsi}>Sync from ESI</button>
+    </div>
+    {#if bridgeNote}<p class="muted">{bridgeNote}</p>{/if}
     {#if bridges.length === 0}
       <p class="muted">No bridges saved on this computer.</p>
     {:else}
@@ -680,6 +742,7 @@
         {#each bridges as bridge, index (eachKey(`${bridge.fromId}-${bridge.toId}`, index))}
           <li>
             {bridge.fromName} » {bridge.toName}
+            <span class="muted">{bridge.source === "esi" ? "ESI" : "Manual"}</span>
             <button type="button" class="tiny" onclick={() => dropBridge(bridge)}>Remove</button>
           </li>
         {/each}

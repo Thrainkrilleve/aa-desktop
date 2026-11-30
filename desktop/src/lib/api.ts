@@ -223,6 +223,7 @@ export const api = {
   intelTestAlert: () => call<IntelAlert>("intel_test_alert"),
   intelPortrait: (characterId: number) => call<string | null>("intel_portrait", { characterId }),
   intelBridges: (edit?: BridgeEdit | null) => call<AnsiblexBridge[]>("intel_bridges", { edit: edit ?? null }),
+  intelSyncBridges: () => call<BridgeSync>("intel_sync_bridges"),
   intelPlan: (origin: string, destination: string, mode: string) =>
     call<RoutePlan>("intel_plan", { request: { origin, destination, mode } }),
   intelSystem: (systemId: number) => call<SystemCard | null>("intel_system", { systemId }),
@@ -300,6 +301,14 @@ export type AnsiblexBridge = {
   toId: number;
   fromName: string;
   toName: string;
+  source?: string;
+  oneWay?: boolean;
+};
+
+export type BridgeSync = {
+  bridges: AnsiblexBridge[];
+  error: string | null;
+  scopesNeeded: string[];
 };
 
 export type RouteHop = {

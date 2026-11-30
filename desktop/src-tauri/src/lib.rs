@@ -129,6 +129,7 @@ pub fn run() {
             intel::intel_test_alert,
             intel::intel_portrait,
             intel::intel_bridges,
+            intel::intel_sync_bridges,
             intel::intel_plan,
             intel::intel_system,
             intel::intel_activity,

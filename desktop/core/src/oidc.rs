@@ -420,6 +420,14 @@ fn check_path(path: &str) -> Result<(), CoreError> {
     }
 }
 
+pub(crate) fn intel_bridges_url(me: &Url) -> Url {
+    let mut url = me.clone();
+    url.set_path("/api/desktop/v1/intel/bridges");
+    url.set_query(None);
+    url.set_fragment(None);
+    url
+}
+
 fn join(base: &Url, path: &str) -> Result<Url, CoreError> {
     check_path(path)?;
     let joined = base

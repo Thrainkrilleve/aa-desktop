@@ -54,8 +54,8 @@ pub use pilotstats::{
 };
 pub use portraits::{cached_portrait, portrait_url, portraits_data_url, store_portrait};
 pub use route::{
-    merge_bridges, parse_bridges, plan_route, remove_bridge, AnsiblexBridge, RouteHop, RouteMode,
-    RoutePlan,
+    merge_bridges, parse_bridges, parse_esi_bridge_report, plan_route, remove_bridge,
+    replace_esi_bridges, AnsiblexBridge, EsiBridgeReport, RouteHop, RouteMode, RoutePlan,
 };
 pub use url_policy::ADMIN_PATH;
 pub use watcher::{GamelogWatcher, WatchState, WatchStatus, WatchView, SCAN_INTERVAL};

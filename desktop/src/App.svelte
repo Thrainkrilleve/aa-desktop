@@ -634,7 +634,7 @@
         <Compare ids={compareIds} onapprove={approveRead} />
       {/key}
     {:else if showsIntelDeck(route)}
-      <IntelMap alts={intelAlts} {ticker} rules={intelRules} onrules={saveRules} />
+      <IntelMap alts={intelAlts} {ticker} rules={intelRules} onrules={saveRules} signedIn={session?.signedIn ?? false} />
     {:else if route === "local"}
       <LocalScan alts={intelAlts} />
     {:else if route === "timers"}

@@ -20,6 +20,7 @@ from .account import account_summary
 from .adapters import registered_module_hooks, registered_packages
 from .auth import DesktopBearer
 from .discovery import discovery_document
+from .intel import collect_bridges
 from .launcher import links_as_dicts, visible_links
 from .modules import ModuleRegistry, load_modules
 from .scopes import DESKTOP_CORE
@@ -134,6 +135,18 @@ class ModulesOut(Schema):
     packages: list[PackageOut]
 
 
+class IntelBridgeOut(Schema):
+    from_name: str
+    to_name: str
+    source: str
+
+
+class IntelBridgesOut(Schema):
+    bridges: list[IntelBridgeOut]
+    error: str | None
+    scopes_needed: list[str]
+
+
 def _no_store(response: HttpResponse) -> None:
     response["Cache-Control"] = "no-store"
     response["X-Content-Type-Options"] = "nosniff"
@@ -177,6 +190,11 @@ def build_api(
             module.id for module in registry.available_to(request.user)
         ]
         return summary
+
+    @api.get("/intel/bridges", response=IntelBridgesOut, auth=_core)
+    def intel_bridges(request: HttpRequest, response: HttpResponse):
+        _no_store(response)
+        return collect_bridges(request.user)
 
     @api.get("/modules", response=ModulesOut, auth=_core)
     def modules(request: HttpRequest, response: HttpResponse):

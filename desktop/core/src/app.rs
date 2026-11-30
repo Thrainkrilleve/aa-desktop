@@ -895,6 +895,24 @@ impl App {
         Ok((links, modules))
     }
 
+    /// `GET /api/desktop/v1/intel/bridges/` on the active server.
+    pub async fn esi_jump_bridges(&self) -> Result<crate::route::EsiBridgeReport, CoreError> {
+        let profile = self.active_profile()?;
+        let access = self.access_token(profile.id).await?;
+        let discovered = self.discovery_for(&profile).await?;
+        let url = crate::oidc::intel_bridges_url(&discovered.me);
+        let bytes = match http::get_authed(&self.http, &url, &access, API_LIMIT).await {
+            Ok(bytes) => bytes,
+            Err(error) if error.to_string().contains("404") => {
+                return Err(CoreError::msg(
+                    "this Alliance Auth server does not offer jump-bridge sync yet",
+                ));
+            }
+            Err(error) => return Err(error),
+        };
+        crate::route::parse_esi_bridge_report(&bytes)
+    }
+
     pub(crate) fn profile(&self, id: Uuid) -> Result<ServerProfile, CoreError> {
         let profiles = self.profiles.lock().expect("profiles");
         profiles
