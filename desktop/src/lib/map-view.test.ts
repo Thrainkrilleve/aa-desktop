@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bandClass, fitCamera, panBy, project, suggestSystems, zoomAt, type Camera } from "./map-view.ts";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  bandClass,
+  fitCamera,
+  limitsForFit,
+  panBy,
+  project,
+  suggestSystems,
+  zoomAt,
+  type Camera,
+} from "./map-view.ts";
 
 function worldAt(camera: Camera, screenX: number, screenY: number, width: number, height: number): [number, number] {
   return [
@@ -11,7 +23,7 @@ function worldAt(camera: Camera, screenX: number, screenY: number, width: number
 
 test("wheel zoom stays centered on the cursor", () => {
   const camera: Camera = { x: 10, y: 20, scale: 2 };
-  const next = zoomAt(camera, 30, 40, 200, 100, 2);
+  const next = zoomAt(camera, 30, 40, 200, 100, 2, { min: 0.2, max: 80 });
   const before = worldAt(camera, 30, 40, 200, 100);
   const after = worldAt(next, 30, 40, 200, 100);
   assert.ok(Math.abs(before[0] - after[0]) < 1e-9);
@@ -35,6 +47,47 @@ test("zoom to fit frames the systems", () => {
   assert.equal(camera.y, 10);
   assert.ok(camera.scale > 0);
 });
+
+test("the bundled New Eden span fits below the zoom ceiling and can zoom in", () => {
+  const span = bundledSpan(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../core/data/new_eden.bin"));
+  const fitted = fitCamera(span.minX, span.minY, span.maxX, span.maxY, 900, 460);
+  const limits = limitsForFit(fitted.scale);
+  assert.ok(fitted.scale < limits.max, `fit ${fitted.scale} must sit under max ${limits.max}`);
+  assert.ok(fitted.scale > limits.min);
+  const closer = zoomAt(fitted, 450, 230, 900, 460, 1.12, limits);
+  assert.ok(closer.scale > fitted.scale);
+  const farther = zoomAt(fitted, 450, 230, 900, 460, 1 / 1.12, limits);
+  assert.ok(farther.scale < fitted.scale);
+});
+
+function bundledSpan(file: string): { minX: number; minY: number; maxX: number; maxY: number } {
+  const data = readFileSync(file);
+  if (data.subarray(0, 4).toString() !== "NED1") {
+    throw new Error("not the bundled New Eden table");
+  }
+  const count = data.readUInt32LE(4);
+  let cursor = 12;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let index = 0; index < count; index += 1) {
+    const x = data.readFloatLE(cursor + 12);
+    const y = data.readFloatLE(cursor + 16);
+    cursor += 20;
+    for (let field = 0; field < 3; field += 1) {
+      const length = data.readUInt16LE(cursor);
+      cursor += 2 + length;
+    }
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  }
+  assert.ok(count > 5000);
+  assert.ok(maxX - minX > 0 && maxY - minY > 0);
+  return { minX, minY, maxX, maxY };
+}
 
 test("system search prefers a prefix and security bands stay distinct", () => {
   const systems = [

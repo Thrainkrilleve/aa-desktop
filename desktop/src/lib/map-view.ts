@@ -15,8 +15,40 @@ export type MapPointLike = {
   y: number;
 };
 
-const MIN_SCALE = 0.2;
-const MAX_SCALE = 80;
+/** How far the wheel can move relative to the scale that fits the whole map. */
+const ZOOM_OUT = 0.5;
+const ZOOM_IN = 80;
+
+export type ScaleLimits = {
+  min: number;
+  max: number;
+};
+
+/** Limits around the scale that frames every system, so fit is never the ceiling. */
+export function limitsForFit(fitScale: number): ScaleLimits {
+  const fit = fitScale > 0 && Number.isFinite(fitScale) ? fitScale : 1;
+  return { min: fit * ZOOM_OUT, max: fit * ZOOM_IN };
+}
+
+/** About ten times the full-map fit: a constellation, not a single pixel. */
+export function focusScale(fitScale: number): number {
+  const fit = fitScale > 0 && Number.isFinite(fitScale) ? fitScale : 1;
+  return fit * 10;
+}
+
+export function showSystemNames(scale: number, fitScale: number): boolean {
+  const fit = fitScale > 0 && Number.isFinite(fitScale) ? fitScale : 1;
+  return scale >= fit * 4;
+}
+
+export function showRegionNames(scale: number, fitScale: number): boolean {
+  const fit = fitScale > 0 && Number.isFinite(fitScale) ? fitScale : 1;
+  return scale < fit * 4;
+}
+
+export function clampScale(scale: number, limits: ScaleLimits): number {
+  return clamp(scale, limits.min, limits.max);
+}
 
 export function project(
   camera: Camera,
@@ -39,8 +71,9 @@ export function zoomAt(
   width: number,
   height: number,
   factor: number,
+  limits: ScaleLimits,
 ): Camera {
-  const scale = clamp(camera.scale * factor, MIN_SCALE, MAX_SCALE);
+  const scale = clampScale(camera.scale * factor, limits);
   const worldX = camera.x + (cursorX - width / 2) / camera.scale;
   const worldY = camera.y - (cursorY - height / 2) / camera.scale;
   return {
@@ -69,7 +102,8 @@ export function fitCamera(
 ): Camera {
   const spanX = Math.max(maxX - minX, 0.001);
   const spanY = Math.max(maxY - minY, 0.001);
-  const scale = clamp(Math.min((width - 48) / spanX, (height - 48) / spanY), MIN_SCALE, MAX_SCALE);
+  const raw = Math.min((width - 48) / spanX, (height - 48) / spanY);
+  const scale = Number.isFinite(raw) && raw > 0 ? raw : 1;
   return {
     x: (minX + maxX) / 2,
     y: (minY + maxY) / 2,

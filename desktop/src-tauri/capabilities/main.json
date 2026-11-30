@@ -42,6 +42,7 @@
     "allow-intel-test-alert",
     "allow-intel-portrait",
     "allow-intel-bridges",
+    "allow-intel-sync-bridges",
     "allow-intel-plan",
     "allow-intel-system",
     "allow-intel-activity",

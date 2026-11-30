@@ -4,9 +4,10 @@
 use aa_desktop_core::{
     chain_endpoint, chain_token, clear_chain_token, default_log_root, fetch_chains,
     fetch_system_kills, interpret_kills, merge_bridges, parse_bridges, plan_route,
-    portraits_data_url, remove_bridge, set_chain_token, zkill_system_url, ActivityCache,
-    ActivityView, Alert, AlertRules, AltView, AnsiblexBridge, IntelHealth, IntelHub, Map, MapChart,
-    OsKeychain, RouteMode, RoutePlan, TickerRow, WormholeConfig, WormholeJump,
+    portraits_data_url, remove_bridge, replace_esi_bridges, set_chain_token, zkill_system_url,
+    ActivityCache, ActivityView, Alert, AlertRules, AltView, AnsiblexBridge, App, IntelHealth,
+    IntelHub, Map, MapChart, OsKeychain, RouteMode, RoutePlan, TickerRow, WormholeConfig,
+    WormholeJump,
 };
 use notify::Watcher;
 use serde::{Deserialize, Serialize};
@@ -288,6 +289,82 @@ pub struct SystemCard {
     pub alts: Vec<AltJump>,
     pub hits: Vec<TickerRow>,
     pub kills: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeSyncView {
+    pub bridges: Vec<AnsiblexBridge>,
+    pub error: Option<String>,
+    pub scopes_needed: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn intel_sync_bridges(
+    core: State<'_, Arc<App>>,
+    state: State<'_, Arc<IntelState>>,
+) -> Result<BridgeSyncView, CmdError> {
+    let current = state
+        .bridges
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .clone();
+    let report = match core.esi_jump_bridges().await {
+        Ok(report) => report,
+        Err(error) => {
+            let message = error.to_string();
+            let friendly = if message.contains("sign in") {
+                "Sign in to an Alliance Auth server to sync jump bridges.".to_string()
+            } else {
+                message
+            };
+            return Ok(BridgeSyncView {
+                bridges: current,
+                error: Some(friendly),
+                scopes_needed: Vec::new(),
+            });
+        }
+    };
+    if report.error.is_some() {
+        return Ok(BridgeSyncView {
+            bridges: current,
+            error: report.error,
+            scopes_needed: report.scopes_needed,
+        });
+    }
+    let map = Map::load();
+    let resolved: Vec<AnsiblexBridge> = report
+        .bridges
+        .iter()
+        .filter_map(|(from, to)| {
+            let from_system = map.get_name(from)?;
+            let to_system = map.get_name(to)?;
+            if from_system.id == to_system.id {
+                return None;
+            }
+            Some(AnsiblexBridge::esi(
+                from_system.id,
+                to_system.id,
+                from_system.name.clone(),
+                to_system.name.clone(),
+            ))
+        })
+        .collect();
+    if !report.bridges.is_empty() && resolved.is_empty() {
+        return Ok(BridgeSyncView {
+            bridges: current,
+            error: Some("The server named jump bridges this map does not know.".to_string()),
+            scopes_needed: report.scopes_needed,
+        });
+    }
+    let merged = replace_esi_bridges(&current, &resolved);
+    *state.bridges.lock().unwrap_or_else(|err| err.into_inner()) = merged.clone();
+    state.save();
+    Ok(BridgeSyncView {
+        bridges: merged,
+        error: None,
+        scopes_needed: report.scopes_needed,
+    })
 }
 
 #[tauri::command]

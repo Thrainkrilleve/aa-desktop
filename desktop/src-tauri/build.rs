@@ -45,6 +45,7 @@ fn main() {
             "intel_test_alert",
             "intel_portrait",
             "intel_bridges",
+            "intel_sync_bridges",
             "intel_plan",
             "intel_system",
             "intel_activity",
