@@ -14,7 +14,7 @@ pub const SYSTEM_JUMPS_URL: &str =
 pub const SOVEREIGNTY_URL: &str =
     "https://esi.evetech.net/latest/sovereignty/map/?datasource=tranquility";
 pub const ACTIVITY_USER_AGENT: &str =
-    "aa-desktop/0.7.1 (intel-map; +https://github.com/Thrainkrilleve/aa-desktop)";
+    "aa-desktop/0.8.0 (intel-map; +https://github.com/Thrainkrilleve/aa-desktop)";
 const TTL: Duration = Duration::from_secs(10 * 60);
 const SOV_TTL: Duration = Duration::from_secs(30 * 60);
 const BODY_LIMIT: usize = 2 * 1024 * 1024;

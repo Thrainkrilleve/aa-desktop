@@ -45,9 +45,10 @@
   import Uploads from "./routes/Uploads.svelte";
   import Inspector, { type Selection } from "./shell/Inspector.svelte";
   import ModuleRail from "./shell/ModuleRail.svelte";
-  import ServerRail from "./shell/ServerRail.svelte";
   import type { HudView } from "./lib/hud";
+  import AlertStrip from "./shell/AlertStrip.svelte";
   import FlyHud from "./shell/FlyHud.svelte";
+  import TopBar from "./shell/TopBar.svelte";
   import TelemetryBar from "./shell/TelemetryBar.svelte";
 
   let servers = $state<ServerView[]>([]);
@@ -70,6 +71,8 @@
   let intelRules = $state<AlertRules | null>(null);
   let intelHealth = $state<IntelHealth | null>(null);
   let alertText = $state("");
+  let banner = $state<IntelAlert | null>(null);
+  let bannerAt = $state(0);
   let unlistens: Array<() => void> = [];
   let workspace = $state<HTMLElement | null>(null);
   let restoring = $state(true);
@@ -87,7 +90,7 @@
   let fleetFocus = $state(0);
   let compareIds = $state<number[]>([]);
   let selection = $state<Selection>(null);
-  let inspectorOpen = $state(true);
+  let inspectorOpen = $state(false);
   let narrow = $state(false);
   let updateTimer: ReturnType<typeof setInterval> | undefined;
   let watchTimer: ReturnType<typeof setInterval> | undefined;
@@ -254,6 +257,8 @@
         sound = event.payload;
       }),
       listen<IntelAlert>("intel-alert", (event) => {
+        banner = event.payload;
+        bannerAt = Math.floor(Date.now() / 1000);
         alertText = `${event.payload.jumps}j ${event.payload.system} · ${event.payload.detail}`;
         if (event.payload.sound) {
           void playTone(event.payload.tone || "ping");
@@ -628,7 +633,6 @@
   <FlyHud />
 {:else}
 <div class="deck" class:inspector-closed={!inspectorOpen}>
-  <ServerRail {servers} onselect={select} onadd={addServer} />
   <ModuleRail
     server={active}
     {session}
@@ -649,12 +653,33 @@
       focusAlt = alt;
       route = followNav("intel");
     }}
+    {servers}
+    onselect={select}
+    onadd={addServer}
     onopen={async (id) => {
       error = "";
       try {
         await api.openLink(id);
       } catch (caught) {
         fail(caught);
+      }
+    }}
+  />
+  <TopBar
+    {route}
+    quiet={sound ? sound.muted || (sound.muteUntil !== null && Date.now() / 1000 < sound.muteUntil) : false}
+    muteText={sound?.muted ? "Muted" : "Mute"}
+    notes={ticker.filter((row) => !row.clear).length}
+    onmute={() => void updateSound({ muted: !(sound?.muted ?? false) })}
+    onjump={(query) => {
+      const lowered = query.toLowerCase();
+      if (lowered.includes("map") || lowered.includes("intel")) route = followNav("intel");
+      else if (lowered.includes("scan") || lowered.includes("local")) route = "local";
+      else if (lowered.includes("setting")) route = "settings";
+      else if (lowered.includes("upload")) route = "uploader";
+      else {
+        route = followNav("intel");
+        focusAlt = { name: query, characterId: null, systemId: null, systemName: query, ship: null, jumps: null, safe: false, located: true };
       }
     }}
   />
@@ -667,6 +692,18 @@
         <span class="muted">Narrow window: the inspector stays out of the way until you open it.</span>
       {/if}
     </div>
+    {#if banner}
+      <AlertStrip
+        system={banner.system}
+        jumps={banner.jumps}
+        detail={banner.detail}
+        at={bannerAt}
+        onshow={() => {
+          route = followNav("intel");
+        }}
+        ondismiss={() => (banner = null)}
+      />
+    {/if}
     {#if error}
       <div class="banner error">{error}</div>
     {/if}
@@ -705,10 +742,19 @@
         {session}
         {modules}
         {watch}
+        alts={intelAlts}
+        {ticker}
+        intel={intelHealth}
         oncharacter={chooseCharacter}
         onupload={chooseUpload}
         onapprove={approveRead}
         onsession={openSession}
+        onlocate={(alt) => {
+          focusAlt = alt;
+          route = followNav("intel");
+        }}
+        onmap={() => (route = followNav("intel"))}
+        onuploads={() => (route = "uploads")}
       />
     {:else if route === "leaderboard"}
       <Leaderboard onapprove={approveRead} oninspect={inspect} />

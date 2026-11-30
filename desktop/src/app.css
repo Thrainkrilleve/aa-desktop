@@ -1,10 +1,12 @@
+@import "./tokens.css";
+
 :root {
   color-scheme: light dark;
-  font-family: "Segoe UI", "Ubuntu", "Cantarell", sans-serif;
-  font-size: 16px;
+  font-family: var(--font);
+  font-size: 13px;
   line-height: 1.45;
-  background: #090c12;
-  color: #e7edf5;
+  background: var(--bg);
+  color: var(--text);
 }
 
 * {
@@ -32,11 +34,11 @@ input {
 }
 
 button {
-  border: 1px solid #3d4c63;
-  background: #1c2633;
+  border: 1px solid var(--hairline);
+  background: var(--raised);
   color: inherit;
-  border-radius: 8px;
-  padding: 0.45rem 0.8rem;
+  border-radius: var(--radius);
+  padding: 6px 10px;
   cursor: pointer;
 }
 
@@ -74,19 +76,26 @@ input[type="url"] {
 
 .deck {
   display: grid;
-  grid-template-columns: 64px 232px minmax(0, 1fr) 280px;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: 240px minmax(0, 1fr) 280px;
+  grid-template-rows: 48px minmax(0, 1fr) auto;
   grid-template-areas:
-    "servers nav workspace inspector"
-    "telemetry telemetry telemetry telemetry";
+    "nav topbar inspector"
+    "nav workspace inspector"
+    "telemetry telemetry telemetry";
   height: 100%;
+  background: var(--bg);
 }
 
 .deck.inspector-closed {
-  grid-template-columns: 64px 232px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   grid-template-areas:
-    "servers nav workspace"
-    "telemetry telemetry telemetry";
+    "nav topbar"
+    "nav workspace"
+    "telemetry telemetry";
+}
+
+.topbar {
+  grid-area: topbar;
 }
 
 .server-rail {
@@ -778,6 +787,163 @@ input.jumps {
 }
 
 .muted-on {
-  color: #f59e0b;
+  color: var(--warn);
   font-weight: 650;
 }
+
+.module-rail {
+  background: var(--surface);
+  border-right: 1px solid var(--hairline);
+  padding: var(--space-3) var(--space-2);
+}
+
+.section-label {
+  margin: var(--space-3) var(--space-2) var(--space-1);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.nav-item {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 7px 8px;
+  text-align: left;
+  position: relative;
+}
+
+.nav-item.current {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.nav-item.current::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-radius: 99px;
+  background: var(--ok);
+}
+
+.card, .hud, .route-bar, .fold, .intel-drawer {
+  background: var(--surface);
+  border-color: var(--hairline);
+  border-radius: var(--radius-lg);
+}
+
+.overview {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.overview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.overview-table th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 6px 8px;
+}
+
+.overview-table td {
+  padding: 8px;
+  border-top: 1px solid var(--hairline);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-2);
+}
+
+.stat-tile {
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+}
+
+.stat-value {
+  display: block;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pill {
+  display: inline-block;
+  border-radius: 99px;
+  padding: 1px 8px;
+  font-size: 12px;
+  background: var(--raised);
+}
+
+.pill.you { color: var(--accent); }
+.pill.hostile { color: var(--hostile); }
+.pill.unknown { color: var(--warn); }
+.pill.clear { color: var(--ok); }
+
+.status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.telemetry {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 4px 12px;
+  border-top: 1px solid var(--hairline);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  margin-right: 4px;
+  background: var(--muted);
+}
+
+.status-dot.ok { background: var(--ok); }
+.status-dot.warn { background: var(--warn); }
+.status-dot.bad { background: var(--hostile); }
+
+.workspace-bar { display: none; }

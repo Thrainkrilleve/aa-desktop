@@ -5,6 +5,12 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-30
+
+### Changed
+
+- The shell uses one dark token set, a bundled Inter font, a flush icon sidebar, a top bar with Ctrl+K, mute, and an alert count, and a compact status bar. Overview is a full-width grid of characters, system status, stat tiles, live intel, and recent sessions. The inspector stays closed until a row is selected. Tokens and layout are described in `docs/design/README.md`.
+
 ## [0.7.1] - 2026-11-30
 
 ### Fixed
