@@ -44,6 +44,12 @@ fn main() {
             "intel_choose_folder",
             "intel_test_alert",
             "intel_portrait",
+            "intel_bridges",
+            "intel_plan",
+            "intel_system",
+            "intel_activity",
+            "intel_open_zkill",
+            "intel_wormholes",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

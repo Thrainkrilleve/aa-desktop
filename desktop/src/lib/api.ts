@@ -222,6 +222,13 @@ export const api = {
   intelChooseFolder: () => call<IntelSnapshot>("intel_choose_folder"),
   intelTestAlert: () => call<IntelAlert>("intel_test_alert"),
   intelPortrait: (characterId: number) => call<string | null>("intel_portrait", { characterId }),
+  intelBridges: (edit?: BridgeEdit | null) => call<AnsiblexBridge[]>("intel_bridges", { edit: edit ?? null }),
+  intelPlan: (origin: string, destination: string, mode: string) =>
+    call<RoutePlan>("intel_plan", { request: { origin, destination, mode } }),
+  intelSystem: (systemId: number) => call<SystemCard | null>("intel_system", { systemId }),
+  intelActivity: () => call<ActivityView>("intel_activity"),
+  intelOpenZkill: (systemId: number) => call<void>("intel_open_zkill", { systemId }),
+  intelWormholes: (edit?: WormholeEdit | null) => call<WormholeView>("intel_wormholes", { edit: edit ?? null }),
 };
 
 export type IntelHealth = {
@@ -280,6 +287,80 @@ export type MapPoint = {
 export type MapChart = {
   systems: MapPoint[];
   links: [number, number][];
+};
+
+export type BridgeEdit = {
+  paste?: string | null;
+  removeFrom?: number | null;
+  removeTo?: number | null;
+};
+
+export type AnsiblexBridge = {
+  fromId: number;
+  toId: number;
+  fromName: string;
+  toName: string;
+};
+
+export type RouteHop = {
+  systemId: number;
+  name: string;
+  region: string;
+  security: number;
+  bridge: boolean;
+  hostile: boolean;
+};
+
+export type RoutePlan = {
+  jumps: number;
+  hops: RouteHop[];
+  error: string | null;
+};
+
+export type KillCount = {
+  systemId: number;
+  ships: number;
+  pods: number;
+};
+
+export type ActivityView = {
+  counts: KillCount[];
+  error: string | null;
+};
+
+export type WormholeEdit = {
+  enabled?: boolean | null;
+  baseUrl?: string | null;
+  token?: string | null;
+};
+
+export type WormholeJump = {
+  fromName: string;
+  toName: string;
+  name: string;
+};
+
+export type WormholeView = {
+  enabled: boolean;
+  baseUrl: string;
+  hasToken: boolean;
+  jumps: WormholeJump[];
+  error: string | null;
+};
+
+export type AltJump = {
+  name: string;
+  jumps: number | null;
+};
+
+export type SystemCard = {
+  id: number;
+  name: string;
+  region: string;
+  security: number;
+  alts: AltJump[];
+  hits: TickerRow[];
+  kills: number;
 };
 
 export type IntelAlert = {

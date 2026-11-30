@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-bridges"
+description = "Enables the intel_bridges command without any pre-configured scope."
+commands.allow = ["intel_bridges"]
+
+[[permission]]
+identifier = "deny-intel-bridges"
+description = "Denies the intel_bridges command without any pre-configured scope."
+commands.deny = ["intel_bridges"]

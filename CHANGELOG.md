@@ -5,6 +5,14 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-30
+
+### Added
+
+- The New Eden map pans and zooms, names systems as you move in, and a click shows security, jumps from online alts, and recent intel.
+- An inline route planner offers shortest, safer, and avoid-hostile paths. Ansiblex bridges you paste in are drawn and used as jumps.
+- An optional zKill activity layer reads public ESI kill counts, and an optional wormhole-chain URL can add those jumps when you turn it on.
+
 ## [0.4.3] - 2026-11-30
 
 ### Fixed

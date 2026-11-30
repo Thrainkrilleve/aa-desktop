@@ -41,6 +41,12 @@
     "allow-intel-choose-folder",
     "allow-intel-test-alert",
     "allow-intel-portrait",
+    "allow-intel-bridges",
+    "allow-intel-plan",
+    "allow-intel-system",
+    "allow-intel-activity",
+    "allow-intel-open-zkill",
+    "allow-intel-wormholes",
     "core:event:allow-listen"
   ]
 }

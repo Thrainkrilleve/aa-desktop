@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-system"
+description = "Enables the intel_system command without any pre-configured scope."
+commands.allow = ["intel_system"]
+
+[[permission]]
+identifier = "deny-intel-system"
+description = "Denies the intel_system command without any pre-configured scope."
+commands.deny = ["intel_system"]

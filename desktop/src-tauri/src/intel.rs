@@ -2,8 +2,11 @@
 //! the scan, emits events, and shows an OS notification when a rule matches.
 
 use aa_desktop_core::{
-    default_log_root, portraits_data_url, Alert, AlertRules, AltView, IntelHealth, IntelHub, Map,
-    MapChart, TickerRow,
+    chain_endpoint, chain_token, clear_chain_token, default_log_root, fetch_chains,
+    fetch_system_kills, interpret_kills, merge_bridges, parse_bridges, plan_route,
+    portraits_data_url, remove_bridge, set_chain_token, zkill_system_url, ActivityCache,
+    ActivityView, Alert, AlertRules, AltView, AnsiblexBridge, IntelHealth, IntelHub, Map, MapChart,
+    OsKeychain, RouteMode, RoutePlan, TickerRow, WormholeConfig, WormholeJump,
 };
 use notify::Watcher;
 use serde::{Deserialize, Serialize};
@@ -11,11 +14,14 @@ use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
 
 pub struct IntelState {
     pub hub: Mutex<IntelHub>,
+    bridges: Mutex<Vec<AnsiblexBridge>>,
+    wormhole: Mutex<WormholeConfig>,
+    activity: Mutex<ActivityCache>,
     portraits: PathBuf,
     settings: PathBuf,
 }
@@ -39,14 +45,21 @@ impl IntelState {
     pub fn load(config: &Path, data: &Path) -> Self {
         let settings = config.join("intel.json");
         let mut hub = IntelHub::new();
+        let mut bridges = Vec::new();
+        let mut wormhole = WormholeConfig::default();
         if let Some(saved) = read_settings(&settings) {
             hub.set_folder(saved.folder.or_else(default_log_root));
             hub.set_rules(saved.rules);
+            bridges = saved.bridges;
+            wormhole = saved.wormhole;
         } else {
             hub.set_folder(default_log_root());
         }
         Self {
             hub: Mutex::new(hub),
+            bridges: Mutex::new(bridges),
+            wormhole: Mutex::new(wormhole),
+            activity: Mutex::new(ActivityCache::new()),
             portraits: data.join("portraits"),
             settings,
         }
@@ -69,11 +82,23 @@ impl IntelState {
 
     fn save(&self) {
         let hub = self.hub();
-        let saved = Saved {
-            folder: hub.folder().map(|path| path.to_path_buf()),
-            rules: hub.rules().clone(),
-        };
+        let folder = hub.folder().map(|path| path.to_path_buf());
+        let rules = hub.rules().clone();
         drop(hub);
+        let saved = Saved {
+            folder,
+            rules,
+            bridges: self
+                .bridges
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .clone(),
+            wormhole: self
+                .wormhole
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .clone(),
+        };
         if let Ok(bytes) = serde_json::to_vec_pretty(&saved) {
             let _ = fs::write(&self.settings, bytes);
         }
@@ -85,6 +110,10 @@ impl IntelState {
 struct Saved {
     folder: Option<PathBuf>,
     rules: AlertRules,
+    #[serde(default)]
+    bridges: Vec<AnsiblexBridge>,
+    #[serde(default)]
+    wormhole: WormholeConfig,
 }
 
 fn read_settings(path: &Path) -> Option<Saved> {
@@ -205,4 +234,297 @@ pub async fn intel_portrait(
     character_id: i64,
 ) -> Result<Option<String>, CmdError> {
     Ok(portraits_data_url(&state.portraits, character_id).await)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeEdit {
+    pub paste: Option<String>,
+    pub remove_from: Option<u32>,
+    pub remove_to: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanRequest {
+    pub origin: String,
+    pub destination: String,
+    pub mode: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WormholeEdit {
+    pub enabled: Option<bool>,
+    pub base_url: Option<String>,
+    /// Empty clears the saved token. Missing leaves the saved token alone.
+    pub token: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WormholeView {
+    pub enabled: bool,
+    pub base_url: String,
+    pub has_token: bool,
+    pub jumps: Vec<WormholeJump>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AltJump {
+    pub name: String,
+    pub jumps: Option<u16>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemCard {
+    pub id: u32,
+    pub name: String,
+    pub region: String,
+    pub security: f32,
+    pub alts: Vec<AltJump>,
+    pub hits: Vec<TickerRow>,
+    pub kills: u32,
+}
+
+#[tauri::command]
+pub fn intel_bridges(
+    state: State<'_, Arc<IntelState>>,
+    edit: Option<BridgeEdit>,
+) -> Vec<AnsiblexBridge> {
+    if let Some(edit) = edit {
+        let mut bridges = state.bridges.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some(paste) = edit.paste {
+            let added = parse_bridges(Map::load(), &paste);
+            *bridges = merge_bridges(&bridges, &added);
+        }
+        if let (Some(from), Some(to)) = (edit.remove_from, edit.remove_to) {
+            *bridges = remove_bridge(&bridges, from, to);
+        }
+        drop(bridges);
+        state.save();
+    }
+    state
+        .bridges
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .clone()
+}
+
+#[tauri::command]
+pub fn intel_plan(state: State<'_, Arc<IntelState>>, request: PlanRequest) -> RoutePlan {
+    let map = Map::load();
+    let Some(origin) = map.get_name(request.origin.trim()) else {
+        return RoutePlan {
+            jumps: 0,
+            hops: Vec::new(),
+            error: Some("the origin system is not on the map".to_string()),
+        };
+    };
+    let Some(destination) = map.get_name(request.destination.trim()) else {
+        return RoutePlan {
+            jumps: 0,
+            hops: Vec::new(),
+            error: Some("the destination system is not on the map".to_string()),
+        };
+    };
+    let hostile = hostile_ids(&state);
+    let bridges = state
+        .bridges
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .clone();
+    plan_route(
+        map,
+        origin.id,
+        destination.id,
+        RouteMode::parse(&request.mode),
+        &bridges,
+        &hostile,
+    )
+}
+
+#[tauri::command]
+pub fn intel_system(state: State<'_, Arc<IntelState>>, system_id: u32) -> Option<SystemCard> {
+    let map = Map::load();
+    let system = map.get_id(system_id)?;
+    let hub = state.hub();
+    let alts = hub
+        .alts()
+        .into_iter()
+        .filter(|alt| alt.system_id.is_some())
+        .map(|alt| AltJump {
+            jumps: alt.system_id.and_then(|from| map.jumps(from, system.id)),
+            name: alt.name,
+        })
+        .collect();
+    let hits = hub
+        .ticker()
+        .into_iter()
+        .filter(|row| row.system.eq_ignore_ascii_case(&system.name))
+        .take(8)
+        .collect();
+    drop(hub);
+    let kills = state
+        .activity
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .view()
+        .counts
+        .into_iter()
+        .find(|row| row.system_id == system.id)
+        .map(|row| row.ships.saturating_add(row.pods))
+        .unwrap_or(0);
+    Some(SystemCard {
+        id: system.id,
+        name: system.name.clone(),
+        region: system.region.clone(),
+        security: system.security,
+        alts,
+        hits,
+        kills,
+    })
+}
+
+#[tauri::command]
+pub async fn intel_activity(state: State<'_, Arc<IntelState>>) -> Result<ActivityView, CmdError> {
+    let now = Instant::now();
+    if state
+        .activity
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .fresh(now)
+    {
+        return Ok(state
+            .activity
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .view());
+    }
+    let previous = state
+        .activity
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .view()
+        .counts;
+    let view = match fetch_system_kills().await {
+        Ok(body) => interpret_kills(200, &body, &previous),
+        Err(status) => interpret_kills(status, b"", &previous),
+    };
+    if view.error.is_none() {
+        state
+            .activity
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .store(view.counts.clone(), now);
+    }
+    Ok(view)
+}
+
+#[tauri::command]
+pub fn intel_open_zkill(system_id: u32) -> Result<(), CmdError> {
+    let map = Map::load();
+    if map.get_id(system_id).is_none() {
+        return Err(CmdError {
+            message: "that system is not on the map".to_string(),
+        });
+    }
+    let url = zkill_system_url(system_id);
+    open::that(&url).map_err(|_| CmdError {
+        message: "could not open the system browser".to_string(),
+    })
+}
+
+#[tauri::command]
+pub async fn intel_wormholes(
+    state: State<'_, Arc<IntelState>>,
+    edit: Option<WormholeEdit>,
+) -> Result<WormholeView, CmdError> {
+    if let Some(edit) = edit {
+        if let Some(base) = edit.base_url.as_deref() {
+            if !base.trim().is_empty() {
+                chain_endpoint(base).map_err(|error| CmdError {
+                    message: error.to_string(),
+                })?;
+            }
+        }
+        if let Some(token) = edit.token.as_deref() {
+            let store = OsKeychain;
+            let result = if token.trim().is_empty() {
+                clear_chain_token(&store)
+            } else {
+                set_chain_token(&store, token)
+            };
+            result.map_err(|error| CmdError {
+                message: error.to_string(),
+            })?;
+        }
+        {
+            let mut config = state.wormhole.lock().unwrap_or_else(|err| err.into_inner());
+            if let Some(enabled) = edit.enabled {
+                config.enabled = enabled;
+            }
+            if let Some(base) = edit.base_url {
+                config.base_url = base.trim().to_string();
+            }
+        }
+        state.save();
+    }
+    let config = state
+        .wormhole
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .clone();
+    let has_token = chain_token(&OsKeychain).ok().flatten().is_some();
+    if !config.enabled || config.base_url.trim().is_empty() {
+        return Ok(WormholeView {
+            enabled: config.enabled,
+            base_url: config.base_url,
+            has_token,
+            jumps: Vec::new(),
+            error: None,
+        });
+    }
+    let url = match chain_endpoint(&config.base_url) {
+        Ok(url) => url,
+        Err(error) => {
+            return Ok(WormholeView {
+                enabled: config.enabled,
+                base_url: config.base_url,
+                has_token,
+                jumps: Vec::new(),
+                error: Some(error.to_string()),
+            });
+        }
+    };
+    let token = chain_token(&OsKeychain).ok().flatten();
+    match fetch_chains(&url, token.as_deref()).await {
+        Ok(jumps) => Ok(WormholeView {
+            enabled: true,
+            base_url: config.base_url,
+            has_token,
+            jumps,
+            error: None,
+        }),
+        Err(error) => Ok(WormholeView {
+            enabled: true,
+            base_url: config.base_url,
+            has_token,
+            jumps: Vec::new(),
+            error: Some(error.to_string()),
+        }),
+    }
+}
+
+fn hostile_ids(state: &IntelState) -> Vec<u32> {
+    let map = Map::load();
+    let hub = state.hub();
+    hub.ticker()
+        .into_iter()
+        .filter(|row| !row.clear)
+        .filter_map(|row| map.get_name(&row.system).map(|system| system.id))
+        .collect()
 }

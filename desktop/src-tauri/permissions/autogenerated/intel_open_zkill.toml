@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-open-zkill"
+description = "Enables the intel_open_zkill command without any pre-configured scope."
+commands.allow = ["intel_open_zkill"]
+
+[[permission]]
+identifier = "deny-intel-open-zkill"
+description = "Denies the intel_open_zkill command without any pre-configured scope."
+commands.deny = ["intel_open_zkill"]
