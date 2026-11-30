@@ -51,6 +51,10 @@
 
 <nav class="module-rail" aria-label="Sections">
   <header class="who">
+    <p class="brand">
+      <img class="mark" src="/logo.png" width="26" height="26" alt="" />
+      <span>AA Desktop</span>
+    </p>
     <p class="host">{server?.hostUnicode ?? "No server"}</p>
     {#if session?.signedIn}
       <p class="pilot">{session.mainCharacter ?? session.username}</p>
