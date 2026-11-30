@@ -73,6 +73,9 @@ struct Mock {
     /// Serve the OpenID configuration only at the trailing-slash path and
     /// redirect the spec path to it, as Alliance Auth's provider does.
     slash_metadata: AtomicBool,
+    /// The next N refresh grants fail with a server error. The saved token
+    /// must stay put.
+    fail_refresh: AtomicUsize,
 }
 
 fn spawn_mock(enforce_signature: bool) -> Arc<Mock> {
@@ -97,6 +100,7 @@ fn spawn_mock(enforce_signature: bool) -> Arc<Mock> {
         uploads: Mutex::new(Vec::new()),
         throttle_uploads: AtomicBool::new(false),
         slash_metadata: AtomicBool::new(false),
+        fail_refresh: AtomicUsize::new(0),
     });
     let serve = Arc::clone(&mock);
     std::thread::spawn(move || {
@@ -341,6 +345,11 @@ fn token(mock: &Mock, body: &str) -> Vec<u8> {
         return respond(400, "{\"error\":\"invalid_client\"}");
     }
     if pairs.get("grant_type").map(String::as_str) == Some("refresh_token") {
+        let left = mock.fail_refresh.load(Ordering::SeqCst);
+        if left > 0 {
+            mock.fail_refresh.fetch_sub(1, Ordering::SeqCst);
+            return respond(503, r#"{"error":"temporarily_unavailable"}"#);
+        }
         if pairs.get("refresh_token").map(String::as_str) != Some("example-refresh-token") {
             return respond(400, "{\"error\":\"invalid_grant\"}");
         }
@@ -511,6 +520,88 @@ async fn keychain_failure_keeps_the_session_in_memory() {
     assert!(store.items.lock().expect("lock").is_empty());
     assert_eq!(store.delete_count_for_test(), 0);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_reloads_the_refresh_token_and_refreshes_silently() {
+    let mock = spawn_mock(false);
+    let dir = std::env::temp_dir().join(format!("aa-desktop-restart-{}", uuid::Uuid::new_v4()));
+    let store = Arc::new(MemoryStore::new());
+    let app = App::with_store(&dir, store.clone(), true).unwrap();
+    app.set_allow_http_localhost(true).unwrap();
+    app.add_server("Example", &mock.origin).await.unwrap();
+    sign_in_example(&app, &mock).await;
+    assert_eq!(
+        store
+            .get(&app.list_servers()[0].id.to_string())
+            .unwrap()
+            .as_deref(),
+        Some("example-refresh-token")
+    );
+
+    // A new process: same profiles, same keychain, empty memory.
+    let restarted = App::with_store(&dir, store.clone(), true).unwrap();
+    restarted.resume_saved().await;
+    let session = restarted.session().await.unwrap();
+    assert!(session.signed_in);
+    assert_eq!(session.persistence, "keychain");
+    assert_eq!(session.username.as_deref(), Some("pilot"));
+    assert_eq!(
+        store
+            .get(&restarted.list_servers()[0].id.to_string())
+            .unwrap()
+            .as_deref(),
+        Some("example-refresh-token-2")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refresh_outage_keeps_the_saved_token_for_the_next_launch() {
+    let mock = spawn_mock(false);
+    let dir = std::env::temp_dir().join(format!("aa-desktop-outage-{}", uuid::Uuid::new_v4()));
+    let store = Arc::new(MemoryStore::new());
+    let app = App::with_store(&dir, store.clone(), true).unwrap();
+    app.set_allow_http_localhost(true).unwrap();
+    app.add_server("Example", &mock.origin).await.unwrap();
+    sign_in_example(&app, &mock).await;
+    let id = app.list_servers()[0].id.to_string();
+
+    // More failures than the startup retries. The token must still be there.
+    mock.fail_refresh.store(5, Ordering::SeqCst);
+    let restarted = App::with_store(&dir, store.clone(), true).unwrap();
+    let session = restarted.session().await.unwrap();
+    assert!(!session.signed_in);
+    assert!(session.warning.is_some());
+    assert_eq!(
+        store.get(&id).unwrap().as_deref(),
+        Some("example-refresh-token")
+    );
+
+    mock.fail_refresh.store(0, Ordering::SeqCst);
+    let session = restarted.session().await.unwrap();
+    assert!(session.signed_in);
+    assert_eq!(
+        store.get(&id).unwrap().as_deref(),
+        Some("example-refresh-token-2")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+async fn sign_in_example(app: &App, mock: &Arc<Mock>) {
+    let nonce_slot = Arc::clone(mock);
+    app.sign_in(move |url| {
+        let pairs: HashMap<String, String> = url
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        *nonce_slot.nonce.lock().expect("lock") = pairs.get("nonce").cloned();
+        let redirect = pairs.get("redirect_uri").expect("redirect").clone();
+        let state = pairs.get("state").expect("state").clone();
+        hit(&redirect, &state)
+    })
+    .await
+    .unwrap();
 }
 
 impl MemoryStore {

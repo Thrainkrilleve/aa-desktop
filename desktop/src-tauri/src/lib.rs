@@ -47,6 +47,10 @@ pub fn run() {
             let watcher = GamelogWatcher::new(Arc::clone(&core), &data);
             app.manage(Arc::clone(&core));
             app.manage(Arc::clone(&watcher));
+            let restoring = Arc::clone(&core);
+            tauri::async_runtime::spawn(async move {
+                restoring.resume_saved().await;
+            });
             tauri::async_runtime::spawn(watcher.run());
             tray::build(app.handle())?;
             updates::init(app.handle());
