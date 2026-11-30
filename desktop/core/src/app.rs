@@ -162,6 +162,13 @@ pub struct App {
     resumed: Mutex<HashSet<Uuid>>,
 }
 
+enum RestoreError {
+    /// The refresh token was rejected. It has been deleted.
+    Revoked,
+    /// The token is still saved. Another attempt can use it.
+    Transient(CoreError),
+}
+
 impl App {
     pub fn load(directory: &Path) -> Result<Self, CoreError> {
         Self::with_store(directory, Arc::new(OsKeychain), cfg!(debug_assertions))
@@ -271,6 +278,19 @@ impl App {
 
     pub async fn session(&self) -> Result<SessionView, CoreError> {
         self.resume_active().await
+    }
+
+    /// Restore every saved server from the keychain. Startup calls this so a
+    /// server the user is not looking at is already signed in when they switch
+    /// to it. A network failure leaves the saved token in place.
+    pub async fn resume_saved(&self) {
+        let servers = {
+            let profiles = self.profiles.lock().expect("profiles");
+            profiles.servers().to_vec()
+        };
+        for server in servers {
+            let _ = self.resume(&server).await;
+        }
     }
 
     pub async fn sign_in<F>(&self, open_browser: F) -> Result<SessionView, CoreError>
@@ -640,16 +660,23 @@ impl App {
         Ok(self.resume(&profile).await)
     }
 
-    /// The session for `profile`, restoring it from the keychain once per run
-    /// if there is none in memory.
+    /// The session for `profile`, restoring it from the keychain if there is
+    /// none in memory.
+    ///
+    /// A confirmed miss (nothing saved, or the refresh token was revoked) is
+    /// remembered for this process. A network failure is not: the token stays
+    /// in the keychain and the next call tries again. One call also retries a
+    /// few times, so a blip at startup does not look like a signed-out server.
     async fn resume(&self, profile: &ServerProfile) -> SessionView {
-        {
-            let sessions = self.sessions.lock().expect("sessions");
-            if let Some(session) = sessions.get(&profile.id) {
-                return session_view(session);
-            }
+        if let Some(view) = self.cached_session(profile.id) {
+            return view;
         }
-        if !self.resumed.lock().expect("resumed").insert(profile.id) {
+        let gate = self.gate(profile.id);
+        let _guard = gate.lock().await;
+        if let Some(view) = self.cached_session(profile.id) {
+            return view;
+        }
+        if self.resumed.lock().expect("resumed").contains(&profile.id) {
             return signed_out(None);
         }
         let refresh = match self.keychain.get(&profile.id.to_string()) {
@@ -666,23 +693,51 @@ impl App {
             }
         };
         let Some(refresh) = refresh else {
+            self.resumed.lock().expect("resumed").insert(profile.id);
             return signed_out(None);
         };
-        let base = match self.allowed_base(profile) {
-            Ok(base) => base,
-            Err(error) => return signed_out(Some(error.to_string())),
-        };
-        let discovered = match oidc::discover(&self.http, &base).await {
-            Ok(discovered) => discovered,
-            Err(error) => return signed_out(Some(error.to_string())),
-        };
-        match self
-            .apply_refresh(profile.id, &discovered, &refresh, Persistence::Keychain)
-            .await
-        {
-            Ok(view) => view,
-            Err(error) => signed_out(Some(error.to_string())),
+        let mut last = String::new();
+        for attempt in 0..3 {
+            if attempt > 0 {
+                tokio::time::sleep(StdDuration::from_millis(200)).await;
+            }
+            match self.restore_with(profile, &refresh).await {
+                Ok(view) => {
+                    self.resumed.lock().expect("resumed").insert(profile.id);
+                    return view;
+                }
+                Err(RestoreError::Revoked) => {
+                    self.resumed.lock().expect("resumed").insert(profile.id);
+                    return signed_out(Some(
+                        "the saved sign-in expired. Sign in again".to_string(),
+                    ));
+                }
+                Err(RestoreError::Transient(error)) => last = error.to_string(),
+            }
         }
+        signed_out(Some(last))
+    }
+
+    fn cached_session(&self, id: Uuid) -> Option<SessionView> {
+        self.sessions
+            .lock()
+            .expect("sessions")
+            .get(&id)
+            .map(session_view)
+    }
+
+    async fn restore_with(
+        &self,
+        profile: &ServerProfile,
+        refresh: &str,
+    ) -> Result<SessionView, RestoreError> {
+        let base = self
+            .allowed_base(profile)
+            .map_err(RestoreError::Transient)?;
+        let discovered = oidc::discover(&self.http, &base)
+            .await
+            .map_err(RestoreError::Transient)?;
+        self.apply_refresh(profile.id, &discovered, refresh).await
     }
 
     async fn access_token(&self, id: Uuid) -> Result<String, CoreError> {
@@ -724,8 +779,12 @@ impl App {
         let profile = self.profile(id)?;
         let discovered = self.discovery_for(&profile).await?;
         let view = self
-            .apply_refresh(id, &discovered, &refresh, Persistence::Keychain)
-            .await?;
+            .apply_refresh(id, &discovered, &refresh)
+            .await
+            .map_err(|error| match error {
+                RestoreError::Revoked => CoreError::msg("the saved sign-in expired. Sign in again"),
+                RestoreError::Transient(error) => error,
+            })?;
         if !view.signed_in {
             return Err(CoreError::msg("sign in to this server"));
         }
@@ -742,30 +801,20 @@ impl App {
         id: Uuid,
         discovered: &Discovered,
         refresh: &str,
-        previous: Persistence,
-    ) -> Result<SessionView, CoreError> {
+    ) -> Result<SessionView, RestoreError> {
         let tokens = match oidc::refresh_tokens(&self.http, discovered, refresh).await {
             Ok(tokens) => tokens,
             Err(TokenError::InvalidGrant) => {
                 let _ = self.keychain.delete(&id.to_string());
                 self.sessions.lock().expect("sessions").remove(&id);
-                return Err(CoreError::msg("the saved sign-in expired. Sign in again"));
+                return Err(RestoreError::Revoked);
             }
-            Err(TokenError::Other(error)) => return Err(error),
+            Err(TokenError::Other(error)) => return Err(RestoreError::Transient(error)),
         };
-        if let Some(id_token) = tokens.id_token.as_deref() {
-            let jwks = http::get_bytes(&self.http, &discovered.jwks, http::DISCOVERY_LIMIT).await?;
-            oidc::validate_id_token(
-                id_token,
-                &jwks,
-                &discovered.issuer,
-                &discovered.client_id,
-                None,
-            )?;
-        }
         let new_refresh = tokens.refresh_token.as_deref().unwrap_or(refresh);
-        // Write the new refresh token before the in-memory copy replaces the old one.
-        let (persistence, warning) = match self.keychain.set(&id.to_string(), new_refresh) {
+        // The server may already have revoked `refresh`. Store its replacement
+        // before anything else can fail, or the next launch has no usable token.
+        let (persistence, mut warning) = match self.keychain.set(&id.to_string(), new_refresh) {
             Ok(()) => (Persistence::Keychain, None),
             Err(_) => (
                 Persistence::SessionOnly,
@@ -775,8 +824,25 @@ impl App {
                 ),
             ),
         };
-        let _ = previous;
-        let me = fetch_me(&self.http, &discovered.me, &tokens.access_token).await?;
+        if let Some(id_token) = tokens.id_token.as_deref() {
+            let jwks = http::get_bytes(&self.http, &discovered.jwks, http::DISCOVERY_LIMIT)
+                .await
+                .map_err(RestoreError::Transient)?;
+            if let Err(error) = oidc::validate_id_token(
+                id_token,
+                &jwks,
+                &discovered.issuer,
+                &discovered.client_id,
+                None,
+            ) {
+                // /me is what proves the access token. A bad optional ID token
+                // must not discard the refresh token we just stored.
+                warning.get_or_insert_with(|| error.to_string());
+            }
+        }
+        let me = fetch_me(&self.http, &discovered.me, &tokens.access_token)
+            .await
+            .map_err(RestoreError::Transient)?;
         let session = Session {
             access_token: Secret(tokens.access_token),
             access_expires_at: Utc::now() + Duration::seconds(tokens.expires_in as i64),
