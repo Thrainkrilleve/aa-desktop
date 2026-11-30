@@ -10,7 +10,10 @@ export type Route =
   | "privacy"
   | "session"
   | "compare"
-  | "settings";
+  | "settings"
+  | "intel"
+  | "local"
+  | "timers";
 
 export function routeTitle(route: Route): string {
   switch (route) {
@@ -37,5 +40,11 @@ export function routeTitle(route: Route): string {
       return "Compare";
     case "settings":
       return "Servers & Settings";
+    case "intel":
+      return "Intel & Map";
+    case "local":
+      return "Local & D-Scan";
+    case "timers":
+      return "Timers";
   }
 }

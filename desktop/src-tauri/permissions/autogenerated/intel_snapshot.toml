@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-snapshot"
+description = "Enables the intel_snapshot command without any pre-configured scope."
+commands.allow = ["intel_snapshot"]
+
+[[permission]]
+identifier = "deny-intel-snapshot"
+description = "Denies the intel_snapshot command without any pre-configured scope."
+commands.deny = ["intel_snapshot"]

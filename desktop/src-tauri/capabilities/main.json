@@ -34,6 +34,13 @@
     "allow-set-autostart",
     "allow-update-status",
     "allow-update-check",
-    "allow-update-install"
+    "allow-update-install",
+    "allow-intel-snapshot",
+    "allow-intel-map",
+    "allow-intel-set-rules",
+    "allow-intel-choose-folder",
+    "allow-intel-test-alert",
+    "allow-intel-portrait",
+    "core:event:allow-listen"
   ]
 }

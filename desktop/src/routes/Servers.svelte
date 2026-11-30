@@ -34,6 +34,8 @@
     oncheckupdate,
     oninstallupdate,
     ondiagnostics,
+    ontestalert,
+    onchooselogs,
     onshowadd,
   }: {
     servers: ServerView[];
@@ -60,6 +62,8 @@
     oncheckupdate: () => void;
     oninstallupdate: () => void;
     ondiagnostics: () => void;
+    ontestalert: () => void;
+    onchooselogs: () => void;
     onshowadd: () => void;
   } = $props();
 
@@ -191,6 +195,15 @@
     </label>
   </section>
 {/if}
+
+<section class="card">
+  <h2>Intel</h2>
+  <p class="muted">The watcher reads EVE chat logs and gamelogs on this computer. Test Alert stays here, not on the map.</p>
+  <div class="row">
+    <button onclick={onchooselogs}>Choose EVE logs folder</button>
+    <button onclick={ontestalert}>Test Alert</button>
+  </div>
+</section>
 
 <section class="card">
   <h2>App</h2>

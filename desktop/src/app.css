@@ -3,7 +3,7 @@
   font-family: "Segoe UI", "Ubuntu", "Cantarell", sans-serif;
   font-size: 16px;
   line-height: 1.45;
-  background: #10141a;
+  background: #090c12;
   color: #e7edf5;
 }
 
@@ -89,8 +89,8 @@ input[type="url"] {
   align-items: center;
   gap: 0.45rem;
   padding: 0.6rem 0;
-  background: #0a0e13;
-  border-right: 1px solid #243140;
+  background: #090c12;
+  border-right: 1px solid #1b2432;
 }
 
 .tile {
@@ -115,8 +115,8 @@ input[type="url"] {
   flex-direction: column;
   gap: 0.25rem;
   padding: 0.85rem 0.75rem;
-  background: #0c1117;
-  border-right: 1px solid #243140;
+  background: #0e131d;
+  border-right: 1px solid #1b2432;
 }
 
 .who {
@@ -248,8 +248,8 @@ input[type="url"] {
   align-items: center;
   min-height: 36px;
   padding: 0.25rem 0.75rem;
-  border-top: 1px solid #243140;
-  background: #0a0e13;
+  border-top: 1px solid #1b2432;
+  background: #090c12;
   font-size: 0.82rem;
   color: #c5d0dc;
 }
@@ -420,4 +420,110 @@ label {
   max-height: 200px;
   overflow: auto;
   white-space: pre-wrap;
+}
+
+.nav-item.current {
+  border-color: #38bdf8;
+}
+
+.intel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: 0;
+}
+
+.intel-bar,
+.intel-drawer {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.intel-drawer {
+  align-items: start;
+  border: 1px solid #1b2432;
+  background: #0e131d;
+  padding: 0.6rem;
+}
+
+.intel-drawer section {
+  flex: 1;
+  min-width: 16rem;
+}
+
+.star-map {
+  width: 100%;
+  height: 420px;
+  background: #090c12;
+  border: 1px solid #1b2432;
+}
+
+.ticker {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 140px;
+  overflow: auto;
+  font-family: "Cascadia Mono", "Ubuntu Mono", ui-monospace, monospace;
+  font-size: 0.78rem;
+}
+
+.ticker li {
+  display: flex;
+  gap: 0.45rem;
+  margin: 0.15rem 0;
+}
+
+.jump,
+.jump-badge {
+  font-family: "Cascadia Mono", "Ubuntu Mono", ui-monospace, monospace;
+  color: #ef4444;
+}
+
+.jump-badge.safe,
+.ticker li.clear .jump {
+  color: #22c55e;
+}
+
+.ticker li.hot .jump {
+  color: #ef4444;
+}
+
+.online-alts {
+  margin-top: auto;
+}
+
+.alt {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0.3rem 0;
+}
+
+.portrait {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid #1b2432;
+}
+
+.portrait.empty {
+  display: inline-block;
+  background: #0e131d;
+}
+
+.alt-name {
+  display: block;
+  font-size: 0.82rem;
+}
+
+input.jumps {
+  width: 4rem;
+}
+
+.watcher {
+  color: #38bdf8;
 }

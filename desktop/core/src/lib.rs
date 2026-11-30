@@ -8,34 +8,45 @@
 
 #![forbid(unsafe_code)]
 
+mod alerts;
 mod app;
+mod eve_text;
 mod gamelog;
 mod http;
+mod intel_hub;
+mod intel_parse;
 mod keychain;
 mod links;
+mod local_chat;
 mod loopback;
 mod modules;
+mod new_eden;
 mod oidc;
 mod packages;
 mod pilotstats;
 mod pkce;
+mod portraits;
 mod profiles;
 mod redact;
 mod url_policy;
 mod watcher;
 
+pub use alerts::{Alert, AlertRules};
 pub use app::{
     App, LauncherLinkView, LinkedCharacter, RuntimeConfig, ServerPreview, ServerView, SessionView,
 };
 pub use gamelog::RecentResult;
+pub use intel_hub::{default_log_root, AltView, IntelHealth, IntelHub, TickerRow};
 pub use keychain::{KeychainError, OsKeychain, RefreshTokenStore};
 pub use modules::{
     ModuleBody, ModuleError, ModuleMethod, ModuleResponse, ModuleScopeView, ModuleView,
 };
+pub use new_eden::{Map, MapChart};
 pub use packages::PackageInstall;
 pub use pilotstats::{
     call as pilotstats_call, site_page, PilotstatsCall, PilotstatsReply, READ_SCOPE,
 };
+pub use portraits::{cached_portrait, portrait_url, portraits_data_url, store_portrait};
 pub use url_policy::ADMIN_PATH;
 pub use watcher::{GamelogWatcher, WatchState, WatchStatus, WatchView, SCAN_INTERVAL};
 

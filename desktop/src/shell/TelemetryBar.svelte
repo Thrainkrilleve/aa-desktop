@@ -1,11 +1,12 @@
 <script lang="ts">
-  import type { ServerView, SessionView, WatchView } from "../lib/api";
+  import type { IntelHealth, ServerView, SessionView, WatchView } from "../lib/api";
   import { version as packaged } from "../../package.json";
 
   let {
     server,
     session,
     watch,
+    intel = null,
     version = "",
     updateAvailable = false,
     onuploader,
@@ -16,6 +17,7 @@
     server: ServerView | null;
     session: SessionView | null;
     watch: WatchView | null;
+    intel?: IntelHealth | null;
     version?: string;
     updateAvailable?: boolean;
     onuploader: () => void;
@@ -54,6 +56,10 @@
 </script>
 
 <footer class="telemetry">
+  <span class="telemetry-item watcher">
+    Watcher {intel?.state === "healthy" ? "Healthy" : intel?.state === "degraded" ? "Degraded" : "Idle"}
+    · {intel?.channels ?? 0} channels · {intel?.alts ?? 0} alts
+  </span>
   <span class="telemetry-item">
     Logs: {label}
     {#if watch?.enabled}

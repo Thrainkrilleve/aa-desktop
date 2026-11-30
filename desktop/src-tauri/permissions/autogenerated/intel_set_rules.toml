@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-set-rules"
+description = "Enables the intel_set_rules command without any pre-configured scope."
+commands.allow = ["intel_set_rules"]
+
+[[permission]]
+identifier = "deny-intel-set-rules"
+description = "Denies the intel_set_rules command without any pre-configured scope."
+commands.deny = ["intel_set_rules"]

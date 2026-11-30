@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-portrait"
+description = "Enables the intel_portrait command without any pre-configured scope."
+commands.allow = ["intel_portrait"]
+
+[[permission]]
+identifier = "deny-intel-portrait"
+description = "Denies the intel_portrait command without any pre-configured scope."
+commands.deny = ["intel_portrait"]

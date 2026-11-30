@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-choose-folder"
+description = "Enables the intel_choose_folder command without any pre-configured scope."
+commands.allow = ["intel_choose_folder"]
+
+[[permission]]
+identifier = "deny-intel-choose-folder"
+description = "Denies the intel_choose_folder command without any pre-configured scope."
+commands.deny = ["intel_choose_folder"]
