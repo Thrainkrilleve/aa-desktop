@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { eachKey, tickerKey } from "../lib/each-key";
   import {
     api,
     type AlertRules,
@@ -187,7 +188,7 @@
   <div class="intel-bar">
     <input type="search" placeholder="System or region" bind:value={query} />
     <select bind:value={region}>
-      {#each regions as name (name)}
+      {#each regions as name, index (eachKey(name, index))}
         <option value={name}>{name}</option>
       {/each}
     </select>
@@ -206,7 +207,7 @@
         <p class="muted">No intel lines yet.</p>
       {:else}
         <ul class="ticker">
-          {#each rows as row (`${row.at}-${row.system}-${row.detail}`)}
+          {#each rows as row, index (tickerKey(row, index))}
             <li class:clear={row.clear} class:hot={row.jumps !== null && row.jumps <= (rules?.maxJumps ?? 5)}>
               <span class="jump">{row.clear ? "clr" : row.jumps === null ? "—" : `${row.jumps}j`}</span>
               {row.system} · {row.detail} · {age(row.at)}

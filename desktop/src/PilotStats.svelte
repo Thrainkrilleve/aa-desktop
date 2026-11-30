@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { api, type ModuleView, type RecentResult, type WatchView } from "./lib/api";
+  import { eachKey } from "./lib/each-key";
 
   let {
     module,
@@ -168,7 +169,7 @@
     {#if view.recent.length > 0}
       <h3>Recent uploads</h3>
       <ul class="results">
-        {#each view.recent as result (result.file + result.at)}
+        {#each view.recent as result, index (eachKey(result.file + result.at, index))}
           <li>
             <button class="linkish" onclick={() => onselect?.(result)}>{result.character ?? result.file}</button>
             <span class="muted">{RESULT_TEXT[result.result] ?? result.result}{result.newLines ? ` · ${result.newLines} lines` : ""} · {when(result.at)}</span>

@@ -3,6 +3,7 @@
   import type { PilotstatsReply } from "../lib/api";
   import { formatCount, formatIsk, formatPercent } from "../lib/numbers";
   import { loadCall, record, rows, text } from "../lib/pilotstats";
+  import { eachKey } from "../lib/each-key";
   import Gate from "./Gate.svelte";
 
   let { onapprove, onsession }: {
@@ -54,7 +55,7 @@
         <p class="muted">No weekly trend yet.</p>
       {:else}
         <ul class="results">
-          {#each weeks as week (text(week.week))}
+          {#each weeks as week, index (eachKey(text(week.week), index))}
             <li>
               <span>{text(week.week)}</span>
               <span class="muted">{formatCount(week.sessions)} sessions · {formatCount(week.damage_out)} damage · {formatIsk(week.isk_per_hour, "ISK/h") || "—"}</span>
@@ -71,7 +72,7 @@
       {#if weapons.length > 0}
         <h3>Weapons</h3>
         <ul class="results">
-          {#each weapons as weapon (`${text(weapon.weapon)}-${text(weapon.damage)}`)}
+          {#each weapons as weapon, index (eachKey(`${text(weapon.weapon)}-${text(weapon.damage)}`, index))}
             <li>
               <span>{text(weapon.weapon) || "Weapon"}</span>
               <span class="muted">{formatCount(weapon.damage)} · {formatPercent(weapon.share) || "—"}%</span>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { LinkedCharacter, RecentResult, ServerView } from "../lib/api";
+  import { eachKey } from "../lib/each-key";
   import { sessionIdOf } from "../lib/pilotstats";
 
   export type Selection =
@@ -62,7 +63,7 @@
     {/if}
   {:else if selection.kind === "summary"}
     <p class="inspector-title">{selection.title}</p>
-    {#each selection.lines as line (line)}
+    {#each selection.lines as line, index (eachKey(line, index))}
       <p>{line}</p>
     {/each}
     {#if selection.sessionId}

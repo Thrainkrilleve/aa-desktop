@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ServerView } from "../lib/api";
+  import { eachKey } from "../lib/each-key";
 
   let {
     servers,
@@ -22,7 +23,7 @@
 </script>
 
 <nav class="server-rail" aria-label="Servers">
-  {#each servers as server (server.id)}
+  {#each servers as server, index (eachKey(server.id, index))}
     <button
       class="tile"
       class:active={server.active}

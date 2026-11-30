@@ -3,6 +3,7 @@
   import type { PilotstatsReply } from "../lib/api";
   import { formatCount, formatIsk, formatPercent, formatRate } from "../lib/numbers";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
+  import { eachKey } from "../lib/each-key";
   import Gate from "./Gate.svelte";
   import Timeline from "./Timeline.svelte";
 
@@ -54,7 +55,7 @@
       {#if rows(body.weapons).length > 0}
         <h3>Weapons</h3>
         <ul class="results">
-          {#each rows(body.weapons) as weapon (`${text(weapon.weapon)}-${text(weapon.damage)}`)}
+          {#each rows(body.weapons) as weapon, index (eachKey(`${text(weapon.weapon)}-${text(weapon.damage)}`, index))}
             <li>
               <span>{text(weapon.weapon) || "Weapon"}</span>
               <span class="muted">{formatCount(weapon.damage)} · {formatPercent(weapon.hit_rate) || "—"}% hits</span>
@@ -79,7 +80,7 @@
         {#if rows(links.kills).length > 0}
           <h3>Killmails</h3>
           <ul class="results">
-            {#each rows(links.kills) as kill (text(kill.killmail_id))}
+            {#each rows(links.kills) as kill, index (eachKey(text(kill.killmail_id), index))}
               <li>
                 <span>{characterName(kill.character) || "Kill"}</span>
                 <span class="muted">{text(kill.victim_ship)} · {formatIsk(kill.total_value) || "—"}</span>

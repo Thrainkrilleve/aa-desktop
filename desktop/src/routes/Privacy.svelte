@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, type PilotstatsReply } from "../lib/api";
   import { loadCall, record, rows, text } from "../lib/pilotstats";
+  import { eachKey } from "../lib/each-key";
   import Gate from "./Gate.svelte";
 
   let { onapprove }: { onapprove: () => void } = $props();
@@ -108,7 +109,7 @@
       {/if}
       <h3>Wallet</h3>
       <ul class="results">
-        {#each rows(record(wallet)?.characters) as character (text(character.character_id))}
+        {#each rows(record(wallet)?.characters) as character, index (eachKey(text(character.character_id), index))}
           <li>
             <span>{text(character.name)}</span>
             <span class="muted">{character.connected === true ? "Token on file" : "Not connected"}</span>
@@ -117,7 +118,7 @@
       </ul>
       <h3>Fleet boss</h3>
       <ul class="results">
-        {#each rows(record(fleet)?.characters) as character (text(character.character_id))}
+        {#each rows(record(fleet)?.characters) as character, index (eachKey(text(character.character_id), index))}
           <li>
             <span>{text(character.name)}</span>
             <span class="muted">{character.connected === true ? "Token on file" : "Not connected"}</span>
