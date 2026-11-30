@@ -3,6 +3,7 @@
   import type { PilotstatsReply } from "../lib/api";
   import { formatLeaderboardValue } from "../lib/numbers";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
+  import { eachKey } from "../lib/each-key";
   import Gate from "./Gate.svelte";
 
   let { onapprove, oninspect }: {
@@ -84,28 +85,28 @@
   <div class="controls">
     <label>Range
       <select bind:value={range} onchange={load}>
-        {#each ranges as [value, label] (value)}
+        {#each ranges as [value, label], index (eachKey(value, index))}
           <option {value}>{label}</option>
         {/each}
       </select>
     </label>
     <label>Activity
       <select bind:value={activity} onchange={load}>
-        {#each activities as [value, label] (value)}
+        {#each activities as [value, label], index (eachKey(value, index))}
           <option {value}>{label}</option>
         {/each}
       </select>
     </label>
     <label>Group
       <select bind:value={group} onchange={load}>
-        {#each groups as [value, label] (value)}
+        {#each groups as [value, label], index (eachKey(value, index))}
           <option {value}>{label}</option>
         {/each}
       </select>
     </label>
     <label>Sort
       <select bind:value={sort} onchange={load}>
-        {#each sorts as [value, label] (value)}
+        {#each sorts as [value, label], index (eachKey(value, index))}
           <option {value}>{label}</option>
         {/each}
       </select>
@@ -114,7 +115,7 @@
   <Gate {reply} {loading} {onapprove}>
     {#if grouped.length > 0}
       <ul class="results">
-        {#each grouped as row (`${text(row.key)}-${text(row.label)}`)}
+        {#each grouped as row, index (eachKey(`${text(row.key)}-${text(row.label)}`, index))}
           <li>
             <button class="linkish" onclick={() => openRow(row)}>{text(row.label) || "Unknown"}</button>
             <span class="muted">{text(row.pilot_count)} pilots · {formatLeaderboardValue(sort, row[sort]) || formatLeaderboardValue("damage_out", row.damage_out)}</span>

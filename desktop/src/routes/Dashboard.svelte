@@ -2,6 +2,7 @@
   import type { LinkedCharacter, ModuleView, PilotstatsReply, RecentResult, SessionView, WatchView } from "../lib/api";
   import { formatCount, formatIsk } from "../lib/numbers";
   import { loadCall, record, text } from "../lib/pilotstats";
+  import { eachKey } from "../lib/each-key";
   import Gate from "./Gate.svelte";
 
   let {
@@ -76,7 +77,7 @@
     </p>
   {:else}
     <ul class="results">
-      {#each session.characters as character (character.characterId)}
+      {#each session.characters as character, index (eachKey(character.characterId, index))}
         <li>
           <button class="linkish" onclick={() => oncharacter(character)}>
             {character.characterName}{character.isMain ? " · main" : ""}
@@ -130,7 +131,7 @@
     <p class="muted">No desktop modules are available for this account.</p>
   {:else}
     <ul class="results">
-      {#each modules as module (module.id)}
+      {#each modules as module, index (eachKey(module.id, index))}
         <li>
           <span>{module.name}</span>
           <span class="muted">{module.enabled ? "on" : "off"} · {module.version}</span>
@@ -146,7 +147,7 @@
     <p class="muted">No uploads recorded for this server.</p>
   {:else}
     <ul class="results">
-      {#each watch.recent as result (result.file + result.at)}
+      {#each watch.recent as result, index (eachKey(result.file + result.at, index))}
         <li>
           <button class="linkish" onclick={() => onupload(result)}>{result.character ?? result.file}</button>
           <span class="muted">{result.result} · {when(result.at)}</span>

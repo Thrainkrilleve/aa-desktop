@@ -5,6 +5,12 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-11-30
+
+### Fixed
+
+- Intel & Map opens when several alts report the same intel line in one second. Those copies are one ticker row and one alert, and the list keys cannot collide.
+
 ## [0.4.2] - 2026-11-30
 
 ### Fixed

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { IntelAlt, LauncherLink, ModuleView, ServerView, SessionView, WatchView } from "../lib/api";
   import { api } from "../lib/api";
+  import { eachKey } from "../lib/each-key";
   import { followNav } from "../lib/navigate";
   import { routeTitle, type Route } from "../lib/routes";
 
@@ -90,10 +91,10 @@
         {#if session.stateName}<span class="badge">{session.stateName}</span>{/if}
         {#if session.isSuperuser}<span class="badge">Superuser</span>{/if}
         {#if session.isStaff}<span class="badge">Staff</span>{/if}
-        {#each session.groups as name (name)}
+        {#each session.groups as name, index (eachKey(name, index))}
           <span class="badge">{name}</span>
         {/each}
-        {#each session.smartGroups as group (`smart-${group.name}`)}
+        {#each session.smartGroups as group, index (eachKey(group.name, index))}
           <span class="badge">{group.name}</span>
         {/each}
       </p>
@@ -158,7 +159,7 @@
   {#if webOnly.length === 0}
     <p class="web-note">No other Alliance Auth apps are visible for this account.</p>
   {:else}
-    {#each webOnly as link (link.id)}
+    {#each webOnly as link, index (eachKey(link.id, index))}
       <button class="nav-item" onclick={() => onopen(link.id)}>
         {link.label}
         {#if link.count !== null}
@@ -174,7 +175,7 @@
     {#if alts.length === 0}
       <p class="web-note">No alts in local yet.</p>
     {:else}
-      {#each alts as alt (alt.name)}
+      {#each alts as alt, index (eachKey(alt.name, index))}
         <div class="alt">
           {#if alt.characterId && portraits[alt.name]}
             <img class="portrait" src={portraits[alt.name]} alt="" width="28" height="28" />

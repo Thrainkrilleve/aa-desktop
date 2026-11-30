@@ -3,6 +3,7 @@
   import type { PilotstatsReply } from "../lib/api";
   import { formatCount, formatRate } from "../lib/numbers";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
+  import { eachKey } from "../lib/each-key";
   import Gate from "./Gate.svelte";
 
   let { id, onapprove, onsession }: {
@@ -38,7 +39,7 @@
       {/if}
       <h3>Roster</h3>
       <ul class="results">
-        {#each rows(body.roster) as member (`${text(member.eve_character_id)}`)}
+        {#each rows(body.roster) as member, index (eachKey(text(member.eve_character_id), index))}
           <li>
             <span>{characterName(member.character) || text(member.eve_character_id)}</span>
             <span class="muted">{rows(member.hulls).map((hull) => text(hull.name)).filter(Boolean).join(", ") || "No hull"}</span>
@@ -48,7 +49,7 @@
       {#if report}
         <h3>Battle report</h3>
         <ul class="results">
-          {#each rows(report.pilots) as pilot (`${characterName(pilot.character)}-${text(pilot.dps)}`)}
+          {#each rows(report.pilots) as pilot, index (eachKey(`${characterName(pilot.character)}-${text(pilot.dps)}`, index))}
             <li>
               <button class="linkish" onclick={() => {
                 const session = rows(pilot.sessions)[0];

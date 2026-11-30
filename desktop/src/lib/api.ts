@@ -243,6 +243,7 @@ export type IntelAlt = {
 };
 
 export type TickerRow = {
+  id?: number;
   jumps: number | null;
   system: string;
   detail: string;

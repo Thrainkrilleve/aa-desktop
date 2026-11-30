@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, type PilotstatsReply } from "../lib/api";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
+  import { eachKey } from "../lib/each-key";
   import Gate from "./Gate.svelte";
 
   let { onapprove, onfleet }: {
@@ -49,7 +50,7 @@
       <p class="muted">No tracked fleets.</p>
     {:else}
       <ul class="results">
-        {#each fleets as fleet (text(fleet.id))}
+        {#each fleets as fleet, index (eachKey(text(fleet.id), index))}
           <li>
             <button class="linkish" onclick={() => open(fleet)}>
               {characterName(fleet.boss) || "Fleet"}{fleet.is_open === true ? " · open" : ""}

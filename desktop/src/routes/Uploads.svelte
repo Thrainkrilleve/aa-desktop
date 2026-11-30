@@ -3,6 +3,7 @@
   import type { PilotstatsReply } from "../lib/api";
   import { formatCount, formatIsk } from "../lib/numbers";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
+  import { eachKey } from "../lib/each-key";
   import Gate from "./Gate.svelte";
 
   let { onapprove, onsession, oncompare, oninspect }: {
@@ -78,7 +79,7 @@
       <p class="muted">No uploads for this account, or this server has not opened the uploads list.</p>
     {:else}
       <ul class="results">
-        {#each uploads as row (text(row.id))}
+        {#each uploads as row, index (eachKey(text(row.id), index))}
           <li>
             <label class="check">
               <input

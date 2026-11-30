@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const TICKER_CAP: usize = 200;
+/// Identical reports inside this window are one line and one alert.
+const DEDUP_SECS: u64 = 5;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -42,6 +44,7 @@ pub struct AltView {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TickerRow {
+    pub id: u64,
     pub jumps: Option<u16>,
     pub system: String,
     pub detail: String,
@@ -64,6 +67,9 @@ pub struct IntelHub {
     alts: HashMap<String, Alt>,
     ids_by_name: HashMap<String, i64>,
     ticker: VecDeque<TickerRow>,
+    next_id: u64,
+    /// `(system, detail, clear)` last accepted, so multi-box copies collapse.
+    recent: HashMap<(String, String, bool), u64>,
     /// Byte length and line count already consumed for each log file.
     progress: HashMap<PathBuf, (u64, usize)>,
     /// Listener named by each log file's header.
@@ -83,6 +89,8 @@ impl IntelHub {
             alts: HashMap::new(),
             ids_by_name: HashMap::new(),
             ticker: VecDeque::new(),
+            next_id: 0,
+            recent: HashMap::new(),
             progress: HashMap::new(),
             listeners: HashMap::new(),
             channels: 0,
@@ -347,11 +355,22 @@ impl IntelHub {
         let at = now_secs();
         let positions: Vec<u32> = self.alts.values().filter_map(|alt| alt.system_id).collect();
         for hit in hits {
+            let signature = (hit.system.clone(), hit.detail.clone(), hit.clear);
+            if let Some(seen) = self.recent.get(&signature) {
+                if at.saturating_sub(*seen) < DEDUP_SECS {
+                    continue;
+                }
+            }
+            self.recent.insert(signature, at);
+            self.recent
+                .retain(|_, seen| at.saturating_sub(*seen) < DEDUP_SECS);
             let jumps = self.map.jumps_from(
                 positions.iter().copied().chain(self.rules.pinned_system_id),
                 hit.system_id,
             );
+            self.next_id = self.next_id.saturating_add(1);
             self.ticker.push_front(TickerRow {
+                id: self.next_id,
                 jumps,
                 system: hit.system.clone(),
                 detail: hit.detail.clone(),
@@ -484,6 +503,57 @@ mod tests {
             .find(|alt| alt.name == "Other Pilot")
             .unwrap();
         assert_eq!(other.system_name, "Jita");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn multi_alt_copies_of_one_intel_line_are_one_ticker_row() {
+        let dir = std::env::temp_dir().join(format!("aa-intel-dedup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let chat = dir.join("Chatlogs");
+        fs::create_dir_all(&chat).unwrap();
+        fs::write(
+            chat.join("Local_20261130.txt"),
+            b"Listener: Example Pilot\nChannel changed to Local : Jita\n",
+        )
+        .unwrap();
+        let line = b"Intel > 6 in Perimeter dictor\n";
+        fs::write(
+            chat.join("Intel_alpha.txt"),
+            [line.as_slice(), line.as_slice()].concat(),
+        )
+        .unwrap();
+        fs::write(chat.join("Intel_bravo.txt"), line).unwrap();
+
+        let mut hub = IntelHub::new();
+        hub.set_folder(Some(dir.clone()));
+        let jita = Map::load().get_name("Jita").unwrap().id;
+        hub.set_rules(crate::alerts::AlertRules {
+            pinned_system_id: Some(jita),
+            ..crate::alerts::AlertRules::default()
+        });
+        let alerts = hub.scan();
+        let ticker = hub.ticker();
+        assert_eq!(
+            ticker.len(),
+            1,
+            "three copies of one line are one ticker row"
+        );
+        assert_eq!(alerts.len(), 1, "the copies raise one alert");
+        assert_eq!(ticker[0].id, 1);
+        assert_eq!(ticker[0].system, "Perimeter");
+
+        fs::write(chat.join("Intel_alpha.txt"), b"Intel > cyno in Jita\n").unwrap();
+        let alerts = hub.scan();
+        let ticker = hub.ticker();
+        assert!(ticker.len() >= 2, "a different report is kept");
+        let mut ids: Vec<u64> = ticker.iter().map(|row| row.id).collect();
+        let count = ids.len();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), count, "ticker ids are unique");
+        assert!(ids.iter().all(|id| *id > 0));
+        assert!(!alerts.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 }

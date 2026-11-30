@@ -3,6 +3,7 @@
   import { api, type PilotstatsReply } from "../lib/api";
   import { formatIsk } from "../lib/numbers";
   import { characterName, loadCall, record, rows, text } from "../lib/pilotstats";
+  import { eachKey } from "../lib/each-key";
   import Gate from "./Gate.svelte";
 
   let { onapprove, onsession }: {
@@ -76,7 +77,7 @@
         <p class="muted">No recent killmails.</p>
       {:else}
         <ul class="results">
-          {#each rows(body.killmails) as kill (`${text(kill.killmail_id)}-${text(kill.is_victim)}`)}
+          {#each rows(body.killmails) as kill, index (eachKey(`${text(kill.killmail_id)}-${text(kill.is_victim)}`, index))}
             <li>
               <span>{characterName(kill.character) || "Pilot"}{kill.is_victim === true ? " · loss" : ""}</span>
               <span class="muted">{text(kill.victim_ship)} · {formatIsk(kill.total_value) || "—"}</span>
