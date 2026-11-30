@@ -128,6 +128,12 @@ pub fn run() {
             intel::intel_choose_folder,
             intel::intel_test_alert,
             intel::intel_portrait,
+            intel::intel_bridges,
+            intel::intel_plan,
+            intel::intel_system,
+            intel::intel_activity,
+            intel::intel_open_zkill,
+            intel::intel_wormholes,
         ])
         .run(tauri::generate_context!())
         .expect("AA Desktop failed to start");

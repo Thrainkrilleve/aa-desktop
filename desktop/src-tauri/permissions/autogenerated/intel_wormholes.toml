@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-wormholes"
+description = "Enables the intel_wormholes command without any pre-configured scope."
+commands.allow = ["intel_wormholes"]
+
+[[permission]]
+identifier = "deny-intel-wormholes"
+description = "Denies the intel_wormholes command without any pre-configured scope."
+commands.deny = ["intel_wormholes"]

@@ -35,7 +35,15 @@ test("Intel & Map renders duplicate ticker rows without throwing", async () => {
   mkdirSync(outDir, { recursive: true });
   writeFileSync(
     path.join(outDir, "api-stub.mjs"),
-    "export const api = { intelMap: async () => ({ systems: [], links: [] }) };\n",
+    `export const api = {
+      intelMap: async () => ({ systems: [], links: [] }),
+      intelBridges: async () => [],
+      intelWormholes: async () => ({ enabled: false, baseUrl: "", hasToken: false, jumps: [], error: null }),
+      intelActivity: async () => ({ counts: [], error: null }),
+      intelSystem: async () => null,
+      intelPlan: async () => ({ jumps: 0, hops: [], error: null }),
+      intelOpenZkill: async () => {},
+    };\n`,
   );
   const compiled = compile(readFileSync(component, "utf8"), {
     filename: "IntelMap.svelte",
@@ -44,17 +52,20 @@ test("Intel & Map renders duplicate ticker rows without throwing", async () => {
     dev: true,
   }).js.code
     .replaceAll(`from "../lib/api"`, `from "./api-stub.mjs"`)
-    .replaceAll(`from "../lib/each-key"`, `from ${JSON.stringify(path.join(here, "each-key.ts"))}`)
+    .replaceAll(/from "\.\.\/lib\/([^"]+)"/g, (_match, name: string) => {
+      return `from ${JSON.stringify(path.join(here, `${name}.ts`))}`;
+    })
     .replaceAll(`from "svelte"`, `from ${JSON.stringify(path.join(desktop, "node_modules/svelte/src/index-client.js"))}`);
   const compiledPath = path.join(outDir, "IntelMap.client.js");
   writeFileSync(compiledPath, compiled);
 
   const mod = await import(compiledPath);
-  const { mount } = await import(path.join(desktop, "node_modules/svelte/src/index-client.js"));
+  const client = path.join(desktop, "node_modules/svelte/src/index-client.js");
+  const { mount, unmount } = await import(client);
   const target = document.createElement("div");
   document.body.appendChild(target);
   const row = { id: 1, jumps: 1, system: "Jita", detail: "hostile", at: 10, clear: false };
-  mount(mod.default, {
+  const mounted = mount(mod.default, {
     target,
     props: {
       alts: [],
@@ -64,9 +75,20 @@ test("Intel & Map renders duplicate ticker rows without throwing", async () => {
     },
   });
 
-  const items = target.querySelectorAll("li");
+  const text = target.textContent ?? "";
+  const items = target.querySelectorAll(".ticker li");
   assert.equal(items.length, 3);
-  assert.match(target.textContent ?? "", /Intel & Map/);
-  assert.match(target.textContent ?? "", /Jita/);
-  assert.match(target.textContent ?? "", /hostile/);
+  assert.match(text, /Intel & Map/);
+  assert.match(text, /Jita/);
+  assert.match(text, /hostile/);
+  assert.match(text, /Zoom to fit/);
+  assert.match(text, /Reset view/);
+  assert.match(text, /Focus alt/);
+  assert.match(text, /Shortest/);
+  assert.match(text, /Safer \/ High-Sec/);
+  assert.match(text, /Avoid Hostile Intel Systems/);
+  assert.match(text, /Ansiblex jump bridges/);
+  assert.match(text, /Wormhole chains/);
+  unmount(mounted);
+  await win.happyDOM.close();
 });

@@ -153,6 +153,16 @@ impl Map {
             .map(|index| &self.systems[*index as usize])
     }
 
+    pub(crate) fn slot(&self, id: u32) -> Option<usize> {
+        self.by_id.get(&id).copied().map(|index| index as usize)
+    }
+
+    /// Neighbor indexes in the bundled table. A route search uses these
+    /// instead of copying the chart into the webview.
+    pub(crate) fn gates(&self, slot: usize) -> &[u32] {
+        &self.systems[slot].neighbors
+    }
+
     pub fn get_name(&self, name: &str) -> Option<&System> {
         self.by_name
             .get(&name.to_lowercase())

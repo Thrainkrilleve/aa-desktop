@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+mod activity;
 mod alerts;
 mod app;
 mod eve_text;
@@ -28,9 +29,14 @@ mod pkce;
 mod portraits;
 mod profiles;
 mod redact;
+mod route;
 mod url_policy;
 mod watcher;
+mod wormhole;
 
+pub use activity::{
+    fetch_system_kills, interpret_kills, zkill_system_url, ActivityCache, ActivityView, KillCount,
+};
 pub use alerts::{Alert, AlertRules};
 pub use app::{
     App, LauncherLinkView, LinkedCharacter, RuntimeConfig, ServerPreview, ServerView, SessionView,
@@ -47,8 +53,16 @@ pub use pilotstats::{
     call as pilotstats_call, site_page, PilotstatsCall, PilotstatsReply, READ_SCOPE,
 };
 pub use portraits::{cached_portrait, portrait_url, portraits_data_url, store_portrait};
+pub use route::{
+    merge_bridges, parse_bridges, plan_route, remove_bridge, AnsiblexBridge, RouteHop, RouteMode,
+    RoutePlan,
+};
 pub use url_policy::ADMIN_PATH;
 pub use watcher::{GamelogWatcher, WatchState, WatchStatus, WatchView, SCAN_INTERVAL};
+pub use wormhole::{
+    chain_endpoint, chain_token, clear_chain_token, fetch_chains, parse_chains, set_chain_token,
+    WormholeConfig, WormholeJump, WORMHOLE_ACCOUNT,
+};
 
 #[cfg(test)]
 mod flow;

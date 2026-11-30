@@ -483,6 +483,89 @@ label {
   height: 420px;
   background: #090c12;
   border: 1px solid #1b2432;
+  touch-action: none;
+}
+
+.map-stage {
+  position: relative;
+}
+
+.hud,
+.route-bar,
+.fold {
+  border: 1px solid #1b2432;
+  background: #0e131d;
+  padding: 0.6rem;
+}
+
+.hud {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  width: min(18rem, 70%);
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.hud-name {
+  margin: 0;
+  font-weight: 650;
+}
+
+.hud-list,
+.suggest,
+.route-steps {
+  list-style: none;
+  margin: 0.35rem 0;
+  padding: 0;
+}
+
+.suggest button,
+.hud .row button,
+.route-bar button,
+.fold button {
+  margin: 0.15rem 0.2rem 0.15rem 0;
+}
+
+.sec-dot {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.band-high { background: #38bdf8; }
+.band-low { background: #f59e0b; }
+.band-null { background: #ef4444; }
+.band-pochven { background: #a78bfa; }
+
+.route-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: end;
+}
+
+.route-fields label,
+.fold input[type="url"],
+.fold input[type="password"],
+.fold textarea {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 12rem;
+}
+
+.fold textarea,
+.fold input[type="url"],
+.fold input[type="password"] {
+  width: 100%;
+  border: 1px solid #3d4c63;
+  background: #0d1218;
+  color: inherit;
+  border-radius: 8px;
+  padding: 0.45rem 0.6rem;
 }
 
 .ticker {
