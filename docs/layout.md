@@ -76,9 +76,9 @@ Profiles are `servers.json` in the app config directory: display name, origin, a
 | Path | Role |
 | --- | --- |
 | `desktop/src-tauri/src/updates.rs` | Update check on startup and every 6 h. Install only after Update & Restart. Signature checked against the current key, then the next. No updater commands for the window. |
-| `.github/workflows/release.yml` | On a `v*` tag, in the protected `release` environment: build installers, sign update files, publish `latest.json` on this repository's GitHub Releases. |
+| `.github/workflows/release.yml` | On a `v*` tag or a manual run from `main`, in the protected `release` environment: build installers, sign update files, publish `latest.json` on this repository's GitHub Releases. |
 | `scripts/make_latest_json.py` | Collects the bundles under space-free names and writes `latest.json`. |
-| `docs/releasing.md` | One-time minisign key, the `release` environment, and the `v*` tag. |
+| `docs/releasing.md` | One-time minisign key, the `release` environment, and the one-click or `v*` release. |
 
 ## Seams left for later phases
 
