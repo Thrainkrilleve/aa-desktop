@@ -329,6 +329,13 @@ class TestRequests:
         me = client.get("/api/desktop/v1/me", **_bearer(token.token)).json()
         assert me["modules_available"] == ["board"]
 
+    def test_an_inactive_user_is_not_offered_modules(self, client, other_user, application):
+        other_user.is_active = False
+        other_user.save()
+        token = issue_token(other_user, application, scope="desktop.core", token="example-inactive-mod")
+        response = client.get("/api/desktop/v1/modules", **_bearer(token.token))
+        assert response.status_code == 401
+
     def test_a_permission_granted_later_shows_the_gated_module(
         self, client: Client, other_user, application
     ):

@@ -23,6 +23,7 @@ def test_discovery_is_public_and_does_not_echo_the_host(client: Client):
     assert body["signature_scheme"] == "ed25519"
     assert body["signature_enforced"] is False
     assert body["services"] == {}
+    assert body["site_name"] is None
     names = {scope["name"] for scope in body["scopes"]}
     assert "desktop.core" in names
     assert response["Cache-Control"] == "no-store"
@@ -34,6 +35,14 @@ def test_missing_client_id_is_null_not_a_placeholder(client: Client):
     response = client.get("/api/desktop/v1/discovery")
     assert response.status_code == 200
     assert response.json()["client_id"] is None
+
+
+@override_settings(SITE_NAME="Example Auth")
+def test_site_name_comes_from_settings_not_the_host(client: Client):
+    response = client.get("/api/desktop/v1/discovery", HTTP_HOST="testserver")
+    assert response.status_code == 200
+    assert response.json()["site_name"] == "Example Auth"
+    assert "testserver" not in response.content.decode()
 
 
 def test_docs_are_not_published(client: Client):

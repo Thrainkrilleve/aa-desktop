@@ -6,6 +6,7 @@
     "allow-list-servers",
     "allow-preview-server",
     "allow-add-server",
+    "allow-rename-server",
     "allow-remove-server",
     "allow-select-server",
     "allow-runtime-config",

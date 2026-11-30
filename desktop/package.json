@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "npx svelte-check --tsconfig ./tsconfig.json --threshold error",
-    "test": "node --experimental-strip-types --test src/lib/numbers.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/*.test.ts",
     "preview": "vite preview",
     "tauri": "tauri"
   },

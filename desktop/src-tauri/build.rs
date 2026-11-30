@@ -9,6 +9,7 @@ fn main() {
             "list_servers",
             "preview_server",
             "add_server",
+            "rename_server",
             "remove_server",
             "select_server",
             "runtime_config",

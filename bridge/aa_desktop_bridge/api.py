@@ -54,6 +54,7 @@ class DiscoveryOut(Schema):
     signature: str | None
     signature_scheme: str
     signature_enforced: bool
+    site_name: str | None
 
 
 class CharacterOut(Schema):
@@ -75,6 +76,11 @@ class LinkedCharacterOut(Schema):
     is_main: bool
 
 
+class NamedGroupOut(Schema):
+    id: int | None
+    name: str
+
+
 class MeOut(Schema):
     user_id: int
     username: str
@@ -82,7 +88,11 @@ class MeOut(Schema):
     characters: list[LinkedCharacterOut]
     state: str | None
     groups: list[str]
+    auth_groups: list[NamedGroupOut]
+    smart_groups: list[NamedGroupOut]
     permissions: list[str]
+    is_staff: bool
+    is_superuser: bool
     scopes: list[str]
     modules_available: list[str]
 

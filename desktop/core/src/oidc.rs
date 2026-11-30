@@ -24,6 +24,7 @@ pub struct Discovered {
     /// server no longer lists are left out of sign-in, so a removed module
     /// cannot make the authorize request fail.
     pub scopes: HashSet<String>,
+    pub site_name: Option<String>,
     pub authorize: Url,
     pub token: Url,
     pub jwks: Url,
@@ -118,6 +119,7 @@ pub async fn discover(http: &Client, base: &Url) -> Result<Discovered, CoreError
         .collect();
     Ok(Discovered {
         client_id,
+        site_name: clean_site_name(bridge.site_name),
         scopes,
         authorize,
         token,
@@ -338,6 +340,8 @@ struct BridgeDiscovery {
     #[serde(default)]
     scopes: Vec<DiscoveryScope>,
     client_id: Option<String>,
+    #[serde(default)]
+    site_name: Option<String>,
     issuer_path: String,
     #[allow(dead_code)]
     authorization_endpoint_path: String,
@@ -378,6 +382,17 @@ struct Jwk {
 #[derive(Debug, Deserialize)]
 struct IdClaims {
     nonce: Option<String>,
+}
+
+fn clean_site_name(value: Option<String>) -> Option<String> {
+    let text = value?.trim().to_string();
+    if text.is_empty() || text.chars().count() > 80 {
+        return None;
+    }
+    if text.contains(['<', '>']) || text.chars().any(char::is_control) {
+        return None;
+    }
+    Some(text)
 }
 
 fn valid_client_id(value: &str) -> bool {
@@ -629,6 +644,7 @@ mod tests {
     fn authorize_url_carries_s256_and_not_the_verifier() {
         let discovered = Discovered {
             client_id: "example-desktop-public-client".to_string(),
+            site_name: None,
             scopes: HashSet::new(),
             authorize: Url::parse("https://auth.example.com/o/authorize/").unwrap(),
             token: Url::parse("https://auth.example.com/o/token/").unwrap(),
@@ -657,6 +673,7 @@ mod tests {
     fn login_scope_adds_only_listed_module_scopes() {
         let mut discovered = Discovered {
             client_id: "example-desktop-public-client".to_string(),
+            site_name: None,
             scopes: HashSet::from([
                 "desktop.core".to_string(),
                 "desktop.pilotstats.upload".to_string(),

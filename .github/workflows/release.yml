@@ -127,10 +127,14 @@ jobs:
           for platform in windows linux macos; do
             mv "bundles-raw/bundle-$platform" "bundles/$platform"
           done
-      - name: Release notes from the tag message
+      - name: Release notes from the changelog
         run: |
-          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.txt
-          [ -s notes.txt ] || echo "AA Desktop ${GITHUB_REF_NAME#v}" > notes.txt
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes-tag.txt
+          python3 scripts/changelog_notes.py \
+            --version "${GITHUB_REF_NAME#v}" \
+            --changelog CHANGELOG.md \
+            --fallback notes-tag.txt \
+            --output notes.txt
       - name: Collect files and write latest.json
         run: |
           python3 scripts/make_latest_json.py \

@@ -1,0 +1,31 @@
+# Changelog
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
+
+## [Unreleased]
+
+### Added
+
+- `GET /me` reports staff, superuser, Core groups, and the signed-in user's securegroups memberships when that app is installed.
+- Discovery returns `site_name` so Add Server can name the server from the site.
+- Add Server asks only for the Auth URL, then opens the browser to sign in. The server is kept after a successful sign-in.
+- A prompt when the signed-in account has no main character or looks like a Guest alt, with a way to sign in again or continue.
+- Command Deck Auth Apps come from the launcher links the account can see. Admin opens only for staff and superusers. Native Pilot Stats appears only when `/modules` lists it.
+- GitHub Releases and the in-app updater take their notes from this changelog.
+
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- Command Deck shell: server rail, module rail, inspector, and telemetry.
+- Native Pilot Stats views, uploads, settings, and parser-version re-upload.
+- Signed Tauri updater. Installers and `latest.json` publish from `v*` tags.
+- PyPI publishing for `aa-desktop-bridge` on `bridge-v*` tags.
+
+## [0.1.0] - 2026-11-28
+
+### Added
+
+- Initial Alliance Auth desktop bridge and Tauri app.
+- Browser OIDC sign-in, server profiles, and the Gamelog watcher.

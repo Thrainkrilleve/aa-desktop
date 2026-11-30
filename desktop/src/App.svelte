@@ -14,6 +14,7 @@
     type WatchView,
   } from "./lib/api";
   import type { Route } from "./lib/routes";
+  import { needsMasterPrompt, signedInLabel } from "./lib/account";
   import { sessionIdOf } from "./lib/pilotstats";
   import Compare from "./routes/Compare.svelte";
   import Dashboard from "./routes/Dashboard.svelte";
@@ -40,6 +41,7 @@
   let error = $state("");
   let busy = $state("");
   let showAdd = $state(false);
+  let masterPrompt = $state(false);
   let name = $state("");
   let url = $state("");
   let preview = $state<ServerPreview | null>(null);
@@ -58,6 +60,7 @@
   let watchTimer: ReturnType<typeof setInterval> | undefined;
 
   const active = $derived(servers.find((server) => server.active) ?? null);
+  let namedFor = "";
   const pilotstats = $derived(modules.find((module) => module.id === "pilotstats") ?? null);
   const watching = $derived(Boolean(watch?.enabled && !watch.paused && watch.status.state === "watching"));
 
@@ -126,6 +129,14 @@
       await refreshUpdate();
     }
   }
+
+  $effect(() => {
+    const id = active?.id ?? "";
+    if (id !== namedFor) {
+      namedFor = id;
+      name = active?.displayName ?? "";
+    }
+  });
 
   onMount(() => {
     const media = window.matchMedia("(max-width: 1080px)");
@@ -210,20 +221,45 @@
   async function confirmAdd() {
     error = "";
     busy = "add";
+    let createdId: string | null = null;
     try {
-      await api.addServer(name, url);
+      const looked = await api.previewServer(url);
+      preview = looked;
+      const label = looked.siteName?.trim() || looked.hostUnicode;
+      const created = await api.addServer(label, url);
+      createdId = created.id;
+      session = await api.signIn();
       showAdd = false;
       preview = null;
-      name = "";
       url = "";
       await refreshServers();
-      await refreshSession();
+      links = [];
+      modules = [];
+      if (session.signedIn) {
+        await loadSignedIn();
+      }
       await refreshWatch();
+      masterPrompt = needsMasterPrompt(session);
     } catch (caught) {
+      if (createdId) {
+        try {
+          await api.removeServer(createdId);
+        } catch {
+          // The server may already be gone if sign-in never started.
+        }
+        await refreshServers();
+        session = await api.session().catch(() => session);
+      }
       fail(caught);
     } finally {
       busy = "";
     }
+  }
+
+  async function loginMaster() {
+    masterPrompt = false;
+    await signOut();
+    await signIn();
   }
 
   async function signIn() {
@@ -237,6 +273,7 @@
         await loadSignedIn();
       }
       await refreshWatch();
+      masterPrompt = needsMasterPrompt(session);
     } catch (caught) {
       fail(caught);
     } finally {
@@ -403,6 +440,7 @@
     {session}
     {route}
     {links}
+    {modules}
     {watching}
     updateReady={Boolean(update?.available)}
     onnavigate={(next) => {
@@ -410,6 +448,14 @@
     }}
     onadmin={openAdmin}
     onstatus={openStatus}
+    onopen={async (id) => {
+      error = "";
+      try {
+        await api.openLink(id);
+      } catch (caught) {
+        fail(caught);
+      }
+    }}
   />
   <main class="workspace">
     <div class="workspace-bar">
@@ -422,6 +468,17 @@
     </div>
     {#if error}
       <div class="banner error">{error}</div>
+    {/if}
+    {#if masterPrompt && session?.signedIn}
+      <div class="banner">
+        <p>
+          Signed in as {signedInLabel(session)}. If this isn't your master Alliance Auth account, sign out and log in with your main account.
+        </p>
+        <div class="row">
+          <button class="primary" onclick={loginMaster} disabled={busy !== ""}>Log in with master account</button>
+          <button onclick={() => (masterPrompt = false)}>Continue anyway</button>
+        </div>
+      </div>
     {/if}
     {#if update?.available}
       <div class="banner">
@@ -493,6 +550,21 @@
         {diagnostics}
         onlookup={lookUp}
         onadd={confirmAdd}
+        onrename={async (value) => {
+          if (!active) {
+            return;
+          }
+          error = "";
+          busy = "rename";
+          try {
+            await api.renameServer(active.id, value);
+            await refreshServers();
+          } catch (caught) {
+            fail(caught);
+          } finally {
+            busy = "";
+          }
+        }}
         onsignin={signIn}
         onsignout={signOut}
         onremove={remove}

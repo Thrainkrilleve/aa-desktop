@@ -48,6 +48,8 @@ pub struct ServerPreview {
     pub tls: String,
     pub client_id: String,
     pub warnings: Vec<String>,
+    /// From discovery `site_name`, when the server sends one.
+    pub site_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -64,6 +66,13 @@ pub struct LinkedCharacter {
     pub is_main: bool,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedGroup {
+    pub id: Option<i64>,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
@@ -77,6 +86,11 @@ pub struct SessionView {
     pub scopes: Vec<String>,
     /// Linked characters from `GET /me`. Empty when the server omits them.
     pub characters: Vec<LinkedCharacter>,
+    pub is_staff: bool,
+    pub is_superuser: bool,
+    pub groups: Vec<String>,
+    pub auth_groups: Vec<NamedGroup>,
+    pub smart_groups: Vec<NamedGroup>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -111,6 +125,11 @@ struct Session {
     warning: Option<String>,
     scopes: Vec<String>,
     characters: Vec<LinkedCharacter>,
+    is_staff: bool,
+    is_superuser: bool,
+    groups: Vec<String>,
+    auth_groups: Vec<NamedGroup>,
+    smart_groups: Vec<NamedGroup>,
 }
 
 #[derive(Clone, Copy)]
@@ -216,6 +235,13 @@ impl App {
         let mut profiles = self.profiles.lock().expect("profiles");
         let profile = profiles.insert(name, origin)?;
         Ok(view_server(&profile, true))
+    }
+
+    pub fn rename_server(&self, id: Uuid, name: &str) -> Result<ServerView, CoreError> {
+        let mut profiles = self.profiles.lock().expect("profiles");
+        let profile = profiles.rename(id, name)?;
+        let active = profiles.active_id() == Some(id);
+        Ok(view_server(&profile, active))
     }
 
     pub fn remove_server(&self, id: Uuid) -> Result<(), CoreError> {
@@ -573,6 +599,11 @@ impl App {
             warning: warning.clone(),
             scopes: me.scopes,
             characters: me.characters,
+            is_staff: me.is_staff,
+            is_superuser: me.is_superuser,
+            groups: me.groups,
+            auth_groups: me.auth_groups,
+            smart_groups: me.smart_groups,
         };
         let view = session_view(&session);
         self.sessions.lock().expect("sessions").insert(id, session);
@@ -757,6 +788,11 @@ impl App {
             warning: warning.clone(),
             scopes: me.scopes,
             characters: me.characters,
+            is_staff: me.is_staff,
+            is_superuser: me.is_superuser,
+            groups: me.groups,
+            auth_groups: me.auth_groups,
+            smart_groups: me.smart_groups,
         };
         let view = session_view(&session);
         self.sessions.lock().expect("sessions").insert(id, session);
@@ -924,6 +960,7 @@ fn preview(origin: &ServerOrigin, discovered: &Discovered) -> ServerPreview {
         },
         client_id: discovered.client_id.clone(),
         warnings,
+        site_name: discovered.site_name.clone(),
     }
 }
 
@@ -937,6 +974,11 @@ fn session_view(session: &Session) -> SessionView {
         warning: session.warning.clone(),
         scopes: session.scopes.clone(),
         characters: session.characters.clone(),
+        is_staff: session.is_staff,
+        is_superuser: session.is_superuser,
+        groups: session.groups.clone(),
+        auth_groups: session.auth_groups.clone(),
+        smart_groups: session.smart_groups.clone(),
     }
 }
 
@@ -950,6 +992,11 @@ fn signed_out(warning: Option<String>) -> SessionView {
         warning,
         scopes: Vec::new(),
         characters: Vec::new(),
+        is_staff: false,
+        is_superuser: false,
+        groups: Vec::new(),
+        auth_groups: Vec::new(),
+        smart_groups: Vec::new(),
     }
 }
 
@@ -972,6 +1019,11 @@ struct Me {
     state_name: Option<String>,
     scopes: Vec<String>,
     characters: Vec<LinkedCharacter>,
+    is_staff: bool,
+    is_superuser: bool,
+    groups: Vec<String>,
+    auth_groups: Vec<NamedGroup>,
+    smart_groups: Vec<NamedGroup>,
 }
 
 async fn fetch_me(http: &Client, url: &Url, access_token: &str) -> Result<Me, CoreError> {
@@ -1011,7 +1063,47 @@ async fn fetch_me(http: &Client, url: &Url, access_token: &str) -> Result<Me, Co
         state_name: state,
         scopes,
         characters: characters_from_me(&value),
+        is_staff: value.get("is_staff").and_then(serde_json::Value::as_bool) == Some(true),
+        is_superuser: value
+            .get("is_superuser")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true),
+        groups: name_list(value.get("groups")),
+        auth_groups: group_list(value.get("auth_groups")),
+        smart_groups: group_list(value.get("smart_groups")),
     })
+}
+
+fn name_list(value: Option<&serde_json::Value>) -> Vec<String> {
+    value
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .filter_map(|name| plain_label(name, 80))
+                .take(40)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn group_list(value: Option<&serde_json::Value>) -> Vec<NamedGroup> {
+    let Some(items) = value.and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let name = plain_label(item.get("name")?.as_str()?, 80)?;
+            let id = item
+                .get("id")
+                .and_then(serde_json::Value::as_i64)
+                .filter(|id| *id > 0);
+            Some(NamedGroup { id, name })
+        })
+        .take(40)
+        .collect()
 }
 
 fn characters_from_me(value: &serde_json::Value) -> Vec<LinkedCharacter> {
