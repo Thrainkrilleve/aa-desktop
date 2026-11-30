@@ -58,7 +58,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                     watcher.set_paused(paused);
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => crate::exit::request_quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

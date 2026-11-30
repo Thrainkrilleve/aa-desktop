@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, State};
@@ -32,6 +33,8 @@ pub struct IntelState {
     settings: PathBuf,
     sound: Mutex<SoundPrefs>,
     sound_dir: PathBuf,
+    close_to_tray: AtomicBool,
+    close_hint_shown: AtomicBool,
 }
 
 #[derive(Debug, Serialize)]
@@ -56,12 +59,16 @@ impl IntelState {
         let mut bridges = Vec::new();
         let mut wormhole = WormholeConfig::default();
         let mut sound = SoundPrefs::default();
+        let mut close_to_tray = false;
+        let mut close_hint_shown = false;
         if let Some(saved) = read_settings(&settings) {
             hub.set_folder(saved.folder.or_else(default_log_root));
             hub.set_rules(saved.rules);
             bridges = saved.bridges;
             wormhole = saved.wormhole;
             sound = saved.sound;
+            close_to_tray = saved.close_to_tray;
+            close_hint_shown = saved.close_hint_shown;
         } else {
             hub.set_folder(default_log_root());
         }
@@ -76,7 +83,27 @@ impl IntelState {
             settings,
             sound: Mutex::new(sound),
             sound_dir: data.join("sounds"),
+            close_to_tray: AtomicBool::new(close_to_tray),
+            close_hint_shown: AtomicBool::new(close_hint_shown),
         }
+    }
+
+    pub fn close_to_tray(&self) -> bool {
+        self.close_to_tray.load(Ordering::SeqCst)
+    }
+
+    pub fn set_close_to_tray(&self, enabled: bool) {
+        self.close_to_tray.store(enabled, Ordering::SeqCst);
+        self.save();
+    }
+
+    /// First time the window hides to the tray, the caller shows one notice.
+    pub fn take_close_hint(&self) -> bool {
+        if self.close_hint_shown.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        self.save();
+        true
     }
 
     pub fn sound_muted(&self) -> bool {
@@ -139,6 +166,8 @@ impl IntelState {
                 .lock()
                 .unwrap_or_else(|err| err.into_inner())
                 .clone(),
+            close_to_tray: self.close_to_tray.load(Ordering::SeqCst),
+            close_hint_shown: self.close_hint_shown.load(Ordering::SeqCst),
         };
         if let Ok(bytes) = serde_json::to_vec_pretty(&saved) {
             let _ = fs::write(&self.settings, bytes);
@@ -157,6 +186,21 @@ struct Saved {
     wormhole: WormholeConfig,
     #[serde(default)]
     sound: SoundPrefs,
+    #[serde(default)]
+    close_to_tray: bool,
+    #[serde(default)]
+    close_hint_shown: bool,
+}
+
+#[tauri::command]
+pub fn intel_set_close_to_tray(state: State<'_, Arc<IntelState>>, enabled: bool) -> bool {
+    state.set_close_to_tray(enabled);
+    enabled
+}
+
+#[tauri::command]
+pub fn intel_close_to_tray(state: State<'_, Arc<IntelState>>) -> bool {
+    state.close_to_tray()
 }
 
 fn read_settings(path: &Path) -> Option<Saved> {
@@ -173,6 +217,9 @@ pub fn spawn(app: AppHandle, state: Arc<IntelState>) {
         .ok();
         let mut watching: Option<PathBuf> = None;
         loop {
+            if crate::exit::is_quitting() {
+                break;
+            }
             if let Some(folder) = state.hub().folder().map(|path| path.to_path_buf()) {
                 if watching.as_ref() != Some(&folder) {
                     if let Some(previous) = watching.take() {
@@ -246,6 +293,9 @@ pub fn spawn(app: AppHandle, state: Arc<IntelState>) {
                 }
             }
             let _ = rx.recv_timeout(Duration::from_millis(500));
+            if crate::exit::is_quitting() {
+                break;
+            }
         }
     });
 }

@@ -43,6 +43,8 @@
     "allow-intel-sound",
     "allow-intel-pick-sound",
     "allow-intel-sound-clip",
+    "allow-intel-close-to-tray",
+    "allow-intel-set-close-to-tray",
     "allow-intel-portrait",
     "allow-intel-bridges",
     "allow-intel-sync-bridges",

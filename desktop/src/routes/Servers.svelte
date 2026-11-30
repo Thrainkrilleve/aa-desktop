@@ -81,6 +81,7 @@
 
   let autostart = $state(false);
   let autostartError = $state("");
+  let closeToTray = $state(false);
 
   function installLabel(current: UpdateView): string {
     if (current.downloadTotal && current.downloadTotal > 0) {
@@ -99,6 +100,9 @@
       .catch(() => {
         autostart = false;
       });
+    void api.intelCloseToTray().then((enabled) => {
+      closeToTray = enabled;
+    }).catch(() => {});
   });
 
   async function toggleAutostart(enabled: boolean) {
@@ -257,7 +261,22 @@
   {#if autostartError}
     <p class="muted">{autostartError}</p>
   {/if}
-  <p class="muted">Closing the window keeps AA Desktop running in the tray, so uploads continue. Use Quit in the tray menu to stop it.</p>
+  <label class="check">
+    <input
+      type="checkbox"
+      checked={closeToTray}
+      onchange={(event) => {
+        closeToTray = event.currentTarget.checked;
+        void api.intelSetCloseToTray(closeToTray);
+      }}
+    />
+    <span>Close button minimizes to the tray</span>
+  </label>
+  <p class="muted">
+    {closeToTray
+      ? "The window hides to the tray. Quit in the tray menu exits. The first time, a notice explains that."
+      : "The close button and Alt+F4 quit. Quit in the tray menu always exits."}
+  </p>
   {#if update}
     <p class="muted">AA Desktop {update.currentVersion}</p>
     <div class="row">

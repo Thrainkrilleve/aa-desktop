@@ -46,6 +46,8 @@ fn main() {
             "intel_sound",
             "intel_pick_sound",
             "intel_sound_clip",
+            "intel_close_to_tray",
+            "intel_set_close_to_tray",
             "intel_portrait",
             "intel_bridges",
             "intel_sync_bridges",

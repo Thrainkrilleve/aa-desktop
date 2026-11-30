@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-intel-close-to-tray"
+description = "Enables the intel_close_to_tray command without any pre-configured scope."
+commands.allow = ["intel_close_to_tray"]
+
+[[permission]]
+identifier = "deny-intel-close-to-tray"
+description = "Denies the intel_close_to_tray command without any pre-configured scope."
+commands.deny = ["intel_close_to_tray"]

@@ -18,6 +18,7 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 ### Added
 
 - Mute, in the telemetry bar and the tray, and a 15, 30, or 60 minute mute, are saved on this computer. Alert sounds are generated tones, or a wav, mp3, or ogg copied into app data, with a volume slider and a preview in Settings. Capital and cyno can use a different tone from other alerts.
+- The close button quits. "Close button minimizes to the tray" is optional, and the first hide explains that Quit is in the tray menu. Tray Quit always exits, including the fly HUD.
 
 ## [0.7.0] - 2026-11-30
 
