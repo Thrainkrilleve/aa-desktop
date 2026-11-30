@@ -5,6 +5,16 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
+### Added
+
+- Rust watcher for EVE Chatlogs and Gamelogs, including UTF-16LE logs and files that shrink when a session rotates.
+- Online alt tracking from local chat, with real CCP character portraits cached on disk.
+- Bundled New Eden jump graph for k-space and Pochven (5,431 systems) so jump counts stay on the machine.
+- Jump-distance intel alerts for hostiles, capitals, and cynos. Test Alert stays in Settings.
+- Hybrid Command Deck layout: obsidian shell, Intel & Map, online-alt roster, and watcher health on the telemetry bar.
+
 ## [0.3.2] - 2026-11-29
 
 ### Fixed
