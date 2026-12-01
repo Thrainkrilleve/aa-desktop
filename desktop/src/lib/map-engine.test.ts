@@ -81,6 +81,65 @@ test("overlay modes, trails, and menu actions stay duplicate-safe", () => {
   const keys = ["Jita", "Jita"].map((name, index) => eachKey(name, index));
   assert.equal(new Set(keys).size, 2);
   assert.match(tooltipLine(jita, { systemId: 1, ships: 2, pods: 1, npc: 4 }, { systemId: 1, jumps: 9 }, "hostile"), /Jita/);
+  const ranged = buildStarScene({
+    systems: [jita, near],
+    links: [],
+    bridges: [],
+    holes: [],
+    route: null,
+    region: "All New Eden",
+    camera: { x: near.x, y: near.y, scale: 400 },
+    fitScale: 100,
+    showGates: false,
+    showBridges: false,
+    showHoles: false,
+    showHostiles: false,
+    query: "",
+    selectedId: jita.id,
+    overlay: "security",
+    kills: [],
+    jumps: [],
+    sov: [],
+    ticker: [],
+    alts: [{ systemId: near.id, active: true, online: true }],
+    focusSystemId: near.id,
+    rangeLy: 7,
+    now: 0,
+    width: 200,
+    height: 100,
+    dpr: 1,
+  });
+  assert.equal(ranged.rangeAnchor?.text, "7 LY");
+  assert.equal(ranged.rangeAnchor?.x, near.x);
+  assert.equal(ranged.rangeAnchor?.y, near.y);
+  const unfocused = buildStarScene({
+    systems: [jita],
+    links: [],
+    bridges: [],
+    holes: [],
+    route: null,
+    region: "All New Eden",
+    camera: { x: 0, y: 0, scale: 1 },
+    fitScale: 1,
+    showGates: false,
+    showBridges: false,
+    showHoles: false,
+    showHostiles: false,
+    query: "",
+    selectedId: jita.id,
+    overlay: "security",
+    kills: [],
+    jumps: [],
+    sov: [],
+    ticker: [],
+    alts: [],
+    rangeLy: 7,
+    now: 0,
+    width: 10,
+    height: 10,
+    dpr: 1,
+  });
+  assert.equal(unfocused.rangeAnchor, null);
 });
 
 test("the scene builder draws gates and keeps zoom easing centered", () => {

@@ -14,6 +14,8 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 ### Added
 
 - Settings → Debug keeps a local log (level, seven days, size cap) and a live viewer. Open log folder, copy diagnostics, and export a debug bundle. The bundle redacts secrets, tokens, emails, and character ids. Self-tests report pass or fail with the error. An error toast can open the matching log line, and a performance overlay can be turned on for the map. Nothing is uploaded.
+- Focus on the map centers and zooms on that character's system, with a screen-space chip (name and portrait) and follow mode. Other online alts are smaller chips. A character with no system shows "Location unknown" and no jump ring. The jump ring, when shown, is centered on that system and labeled.
+- Online Alts lists only characters with a log update in the last 20 minutes. Older characters sit in a collapsed Offline section, without jump or hostile distance. A listener header that is not a character name, such as "info", is ignored.
 
 ## [0.8.0] - 2026-11-30
 

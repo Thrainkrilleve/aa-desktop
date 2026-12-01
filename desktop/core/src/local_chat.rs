@@ -14,7 +14,7 @@ pub fn read_local_line(line: &str) -> LocalLine {
     let trimmed = line.trim();
     if let Some(name) = field(trimmed, "Listener:") {
         return LocalLine {
-            listener: plain_name(&name),
+            listener: plain_name(&name).filter(|value| accept_listener(value, false)),
             system: None,
         };
     }
@@ -72,7 +72,40 @@ mod tests {
             read_local_line("[ 2026.11.29 12:00:01 ] EVE System > Channel changed to Local : Jita");
         assert_eq!(system.system.as_deref(), Some("Jita"));
         assert!(read_local_line("Example Other > hello").system.is_none());
+        assert!(read_local_header("Listener: info\n").is_none());
+        assert!(read_local_line("Listener: info").listener.is_none());
+        assert_eq!(
+            read_local_header("Listener: Example Pilot\n").as_deref(),
+            Some("Example Pilot")
+        );
     }
+}
+
+const JUNK_LISTENERS: &[&str] = &[
+    "info", "listener", "session", "channel", "local", "none", "gamelog", "eve", "system",
+    "unknown",
+];
+
+/// A `Listener:` header is a character name, not a log field such as "info".
+/// A known linked character is accepted even when the name is a single short word.
+pub fn accept_listener(name: &str, known: bool) -> bool {
+    let name = name.trim();
+    if name.is_empty()
+        || name.chars().count() > 64
+        || name
+            .chars()
+            .any(|ch| ch.is_control() || ch == '<' || ch == '>')
+    {
+        return false;
+    }
+    let lower = name.to_lowercase();
+    if JUNK_LISTENERS.contains(&lower.as_str()) {
+        return false;
+    }
+    if known {
+        return true;
+    }
+    name.split_whitespace().count() >= 2 || name.chars().count() >= 6
 }
 
 /// The `Listener:` value from a log header, including a two-word character name.
@@ -80,7 +113,7 @@ pub fn read_local_header(text: &str) -> Option<String> {
     for line in text.lines() {
         let trimmed = line.trim();
         let rest = trimmed.strip_prefix("Listener:")?.trim();
-        if rest.is_empty() || rest.len() > 64 || rest.chars().any(char::is_control) {
+        if !accept_listener(rest, false) {
             return None;
         }
         return Some(rest.to_string());
