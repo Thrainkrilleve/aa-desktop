@@ -60,6 +60,7 @@ fn main() {
             "intel_open_dotlan",
             "intel_wormholes",
             "scan_parse",
+            "scan_read_clipboard",
             "scan_watch",
             "scan_resolve",
             "scan_open",
@@ -67,6 +68,14 @@ fn main() {
             "hud_focus_main",
             "hud_dismiss",
             "hud_publish",
+            "debug_settings",
+            "debug_set",
+            "debug_log",
+            "debug_tail",
+            "debug_open_logs",
+            "debug_copy",
+            "debug_export",
+            "debug_test",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }

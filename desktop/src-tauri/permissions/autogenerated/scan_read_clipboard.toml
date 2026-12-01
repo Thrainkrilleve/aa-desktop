@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scan-read-clipboard"
+description = "Enables the scan_read_clipboard command without any pre-configured scope."
+commands.allow = ["scan_read_clipboard"]
+
+[[permission]]
+identifier = "deny-scan-read-clipboard"
+description = "Denies the scan_read_clipboard command without any pre-configured scope."
+commands.deny = ["scan_read_clipboard"]

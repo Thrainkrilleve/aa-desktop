@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-debug-export"
+description = "Enables the debug_export command without any pre-configured scope."
+commands.allow = ["debug_export"]
+
+[[permission]]
+identifier = "deny-debug-export"
+description = "Denies the debug_export command without any pre-configured scope."
+commands.deny = ["debug_export"]

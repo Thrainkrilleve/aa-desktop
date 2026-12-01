@@ -184,6 +184,16 @@ async fn read_limited(
     Ok(body)
 }
 
+/// One request, status only. The body is not read and is not logged.
+pub async fn probe_status(http: &Client, url: &Url) -> Result<u16, CoreError> {
+    let response = http
+        .get(url.clone())
+        .send()
+        .await
+        .map_err(|_| CoreError::msg(connect_message(url)))?;
+    Ok(response.status().as_u16())
+}
+
 fn connect_message(url: &Url) -> String {
     format!(
         "could not connect to {}",

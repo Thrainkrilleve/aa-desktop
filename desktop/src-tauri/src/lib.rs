@@ -8,7 +8,9 @@
 
 #![forbid(unsafe_code)]
 
+mod clipboard;
 mod commands;
+mod debug_log;
 mod exit;
 mod hud;
 mod intel;
@@ -43,6 +45,11 @@ pub fn run() {
                 .path()
                 .app_config_dir()
                 .map_err(|error| error.to_string())?;
+            let log_dir = app
+                .path()
+                .app_log_dir()
+                .unwrap_or_else(|_| config.join("logs"));
+            debug_log::init(&log_dir, &config);
             let data = app
                 .path()
                 .app_data_dir()
@@ -175,6 +182,7 @@ pub fn run() {
             intel::intel_open_dotlan,
             intel::intel_wormholes,
             scan::scan_parse,
+            scan::scan_read_clipboard,
             scan::scan_watch,
             scan::scan_resolve,
             scan::scan_open,
@@ -182,6 +190,14 @@ pub fn run() {
             hud::hud_focus_main,
             hud::hud_dismiss,
             hud::hud_publish,
+            debug_log::debug_settings,
+            debug_log::debug_set,
+            debug_log::debug_log,
+            debug_log::debug_tail,
+            debug_log::debug_open_logs,
+            debug_log::debug_copy,
+            debug_log::debug_export,
+            debug_log::debug_test,
         ])
         .run(tauri::generate_context!())
         .expect("AA Desktop failed to start");

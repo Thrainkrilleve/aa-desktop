@@ -5,6 +5,16 @@ Versions here match the desktop app in `desktop/src-tauri/tauri.conf.json`.
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-01
+
+### Fixed
+
+- Local & D-Scan Paste reads the clipboard in the app, so it works when the webview cannot. Analyze reads the text in the box, and a failed Paste, Analyze, or clipboard watch shows the error instead of doing nothing.
+
+### Added
+
+- Settings → Debug keeps a local log (level, seven days, size cap) and a live viewer. Open log folder, copy diagnostics, and export a debug bundle. The bundle redacts secrets, tokens, emails, and character ids. Self-tests report pass or fail with the error. An error toast can open the matching log line, and a performance overlay can be turned on for the map. Nothing is uploaded.
+
 ## [0.8.0] - 2026-11-30
 
 ### Changed

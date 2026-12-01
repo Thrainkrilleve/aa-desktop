@@ -1,5 +1,8 @@
 import { mount } from "svelte";
 import App from "./App.svelte";
+import { installClientLog } from "./lib/client-log";
+
+installClientLog();
 
 const target = document.getElementById("app");
 if (!target) {

@@ -13,7 +13,7 @@ pub const AFFILIATION_URL: &str =
     "https://esi.evetech.net/latest/characters/affiliation/?datasource=tranquility";
 pub const NAMES_URL: &str = "https://esi.evetech.net/latest/universe/names/?datasource=tranquility";
 pub const LOCAL_USER_AGENT: &str =
-    "aa-desktop/0.8.0 (local-scan; +https://github.com/Thrainkrilleve/aa-desktop)";
+    "aa-desktop/0.8.1 (local-scan; +https://github.com/Thrainkrilleve/aa-desktop)";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

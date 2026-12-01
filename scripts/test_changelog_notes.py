@@ -42,7 +42,7 @@ def test_missing_section_uses_the_tag_message():
 def test_repo_changelog_has_the_shipped_versions():
     text = (Path(__file__).resolve().parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
     assert changelog_section(text, "Unreleased") is None
-    for version in ("0.8.0", "0.7.1", "0.7.0", "0.6.0", "0.5.1", "0.5.0", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.2", "0.3.1", "0.3.0", "0.2.0", "0.1.0"):
+    for version in ("0.8.1", "0.8.0", "0.7.1", "0.7.0", "0.6.0", "0.5.1", "0.5.0", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.2", "0.3.1", "0.3.0", "0.2.0", "0.1.0"):
         body = changelog_section(text, version)
         assert body
         assert body.startswith("###")

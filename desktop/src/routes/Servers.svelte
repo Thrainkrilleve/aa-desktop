@@ -38,6 +38,7 @@
     oncheckupdate,
     oninstallupdate,
     ondiagnostics,
+    ondebug,
     ontestalert,
     onchooselogs,
     sound = null,
@@ -70,6 +71,7 @@
     oncheckupdate: () => void;
     oninstallupdate: () => void;
     ondiagnostics: () => void;
+    ondebug: () => void;
     ontestalert: () => void;
     onchooselogs: () => void;
     sound?: SoundPrefs | null;
@@ -301,6 +303,7 @@
   {/if}
   <div class="row">
     <button onclick={ondiagnostics}>Copy diagnostics</button>
+    <button type="button" onclick={ondebug}>Debug</button>
   </div>
   {#if diagnostics}
     <pre class="muted">{diagnostics}</pre>

@@ -590,6 +590,23 @@ impl App {
         redact(&lines.join("\n"))
     }
 
+    /// Public ESI ping. The status is the result; the body is dropped.
+    pub async fn probe_esi(&self) -> Result<String, CoreError> {
+        let url = Url::parse("https://esi.evetech.net/ping")
+            .map_err(|_| CoreError::msg("the ESI probe URL is not valid"))?;
+        let status = http::probe_status(&self.http, &url).await?;
+        Ok(format!("HTTP {status}"))
+    }
+
+    /// Reachability of the selected auth server, without a token.
+    pub async fn probe_active_origin(&self) -> Result<String, CoreError> {
+        let profile = self.active_profile()?;
+        let base = self.allowed_base(&profile)?;
+        let host = base.host_str().unwrap_or("the server");
+        let status = http::probe_status(&self.http, &base).await?;
+        Ok(format!("{host} HTTP {status}"))
+    }
+
     async fn finish_login(
         &self,
         id: Uuid,
