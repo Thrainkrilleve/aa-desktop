@@ -69,56 +69,37 @@
   }
 </script>
 
-<footer class="telemetry">
-  <span class="telemetry-item watcher">
-    Watcher {intel?.state === "healthy" ? "Healthy" : intel?.state === "degraded" ? "Degraded" : "Idle"}
-    · {intel?.channels ?? 0} channels · {intel?.alts ?? 0} alts
+<footer class="telemetry" title={quiet ? muteText : "Alerts on"}>
+  <span title={`Watcher ${intel?.state ?? "idle"} · ${intel?.channels ?? 0} channels`}>
+    <span class="status-dot" class:ok={intel?.state === "healthy"} class:bad={intel?.state === "degraded"}></span>
+    Watcher
   </span>
-  <span class="telemetry-item">
-    Logs: {label}
-    {#if watch?.enabled}
-      <button class="tiny" onclick={ontoggle}>{watch.paused ? "Resume" : "Pause"}</button>
-    {/if}
-    <button class="tiny" onclick={onuploader}>Uploader</button>
+  <span title={`Logs ${label}`}>
+    <span class="status-dot" class:ok={label === "Watching"} class:warn={label === "Paused"}></span>
+    Logs
   </span>
-  <span class="telemetry-item">
-    {#if watch?.status.parseVersion}
-      Parser v{watch.status.parseVersion}
-      {#if watch.status.parserBehind > 0}
-        · {watch.status.parserBehind} logs to re-sync
-      {:else}
-        · in sync
-      {/if}
-      <button class="tiny" onclick={onresync}>Re-sync</button>
-    {:else}
-      Parser not reported
-      <button class="tiny" onclick={onresync}>Re-sync</button>
-    {/if}
+  <span title={watch?.status.parseVersion ? `Parser v${watch.status.parseVersion}${watch.status.parserBehind ? `, ${watch.status.parserBehind} behind` : " in sync"}` : "Parser not reported"}>
+    <span class="status-dot" class:ok={!!watch?.status.parseVersion && !watch.status.parserBehind}></span>
+    Parser
   </span>
-  <span class="telemetry-item">
-    {#if last}
-      Last upload {when(last.at)} · {last.result}
-    {:else if watch?.status.lastScan}
-      Last scan {when(watch.status.lastScan)}
-    {:else}
-      No uploads yet
-    {/if}
+  <span title={last ? `Last upload ${when(last.at)} · ${last.result}` : "No uploads yet"}>
+    <span class="status-dot"></span>
+    Upload
   </span>
-  <span class="telemetry-item">
-    {#if server}
-      {server.hostUnicode}
-      · {session?.signedIn ? "signed in" : "signed out"}
-    {:else}
-      No server
-    {/if}
+  <span title={server ? `${server.hostUnicode} · ${session?.signedIn ? "signed in" : "signed out"}` : "No server"}>
+    <span class="status-dot" class:ok={session?.signedIn}></span>
+    {session?.signedIn ? "Signed in" : "Signed out"}
   </span>
-  <span class="telemetry-item" class:muted-on={quiet}>
-    <button class="tiny" type="button" aria-pressed={quiet} onclick={() => onmute?.()}>{muteText}</button>
-    <button class="tiny" type="button" onclick={() => onmuteFor?.(15)}>15m</button>
-    <button class="tiny" type="button" onclick={() => onmuteFor?.(30)}>30m</button>
-    <button class="tiny" type="button" onclick={() => onmuteFor?.(60)}>60m</button>
-  </span>
-  <button class="tiny" type="button" onclick={() => onhud?.()}>{hudOpen ? "Fly HUD on" : "Fly HUD"}</button>
+  <details class="status-more">
+    <summary>More</summary>
+    {#if watch?.enabled}<button type="button" onclick={ontoggle}>{watch.paused ? "Resume" : "Pause"}</button>{/if}
+    <button type="button" onclick={onuploader}>Uploader</button>
+    <button type="button" onclick={onresync}>Re-sync</button>
+    <button type="button" onclick={() => onhud?.()}>{hudOpen ? "Fly HUD on" : "Fly HUD"}</button>
+    <button type="button" onclick={() => onmuteFor?.(15)}>Mute 15m</button>
+    <button type="button" onclick={() => onmuteFor?.(30)}>Mute 30m</button>
+    <button type="button" onclick={() => onmuteFor?.(60)}>Mute 60m</button>
+  </details>
   <button
     class="linkish telemetry-version"
     onclick={onsettings}

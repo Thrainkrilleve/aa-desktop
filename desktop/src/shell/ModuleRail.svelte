@@ -4,6 +4,7 @@
   import { altBadges } from "../lib/alt-status";
   import { eachKey } from "../lib/each-key";
   import { followNav } from "../lib/navigate";
+  import NavIcon from "./NavIcon.svelte";
   import { routeTitle, type Route } from "../lib/routes";
 
   let {
@@ -21,6 +22,9 @@
     onstatus,
     onopen,
     onfocusalt,
+    servers = [],
+    onselect,
+    onadd,
   }: {
     server: ServerView | null;
     session: SessionView | null;
@@ -36,6 +40,9 @@
     onstatus: () => void;
     onopen: (id: string) => void;
     onfocusalt?: (alt: IntelAlt) => void;
+    servers?: ServerView[];
+    onselect?: (id: string) => void;
+    onadd?: () => void;
   } = $props();
 
   const hasPilot = $derived(modules.some((module) => module.id === "pilotstats"));
@@ -65,6 +72,10 @@
 
   function itemClass(id: Route): string {
     return current(id) ? "nav-item current" : "nav-item";
+  }
+
+  function go(id: Route) {
+    onnavigate(id === "intel" ? followNav("intel") : id);
   }
 
   function portraitId(alt: IntelAlt): number | null {
@@ -119,6 +130,16 @@
       <span>AA Desktop</span>
     </p>
     <p class="host">{server?.hostUnicode ?? "No server"}</p>
+    {#if servers.length > 0}
+      <label class="sr">Server
+        <select onchange={(event) => onselect?.(event.currentTarget.value)}>
+          {#each servers as item, index (eachKey(item.id, index))}
+            <option value={item.id} selected={item.active}>{item.displayName}</option>
+          {/each}
+        </select>
+      </label>
+      <button type="button" class="nav-item" onclick={() => onadd?.()}>Add server</button>
+    {/if}
     {#if session?.signedIn}
       <p class="pilot">{session.mainCharacter ?? session.username}</p>
       <p class="badges">
@@ -140,50 +161,48 @@
   </header>
 
   <p class="section-label">Command</p>
-  <button class={itemClass("dashboard")} aria-current={current("dashboard")} onclick={() => onnavigate("dashboard")}>
-    Overview
+  <button type="button" class={itemClass("dashboard")} aria-current={current("dashboard")} onclick={() => go("dashboard")}>
+    <NavIcon name="dashboard" /> Overview
   </button>
-  <button type="button" class={itemClass("intel")} aria-current={current("intel")} onclick={() => onnavigate(followNav("intel"))}>
-    Intel & Map
+  <button type="button" class={itemClass("intel")} aria-current={current("intel")} onclick={() => go("intel")}>
+    <NavIcon name="intel" /> Intel & Map
   </button>
-  <button class={itemClass("local")} aria-current={current("local")} onclick={() => onnavigate("local")}>
-    Local & D-Scan
+  <button type="button" class={itemClass("local")} aria-current={current("local")} onclick={() => go("local")}>
+    <NavIcon name="local" /> Local & D-Scan
   </button>
-  <button class={itemClass("timers")} aria-current={current("timers")} onclick={() => onnavigate("timers")}>
-    Timers
+  <button type="button" class={itemClass("timers")} aria-current={current("timers")} onclick={() => go("timers")}>
+    <NavIcon name="timers" /> Timers
   </button>
 
   {#if hasPilot}
   <p class="section-label">Pilot Stats</p>
-  <button class={itemClass("leaderboard")} aria-current={current("leaderboard")} onclick={() => onnavigate("leaderboard")}>
-    {routeTitle("leaderboard")}
+  <button type="button" class={itemClass("leaderboard")} aria-current={current("leaderboard")} onclick={() => go("leaderboard")}>
+    <NavIcon name="leaderboard" /> {routeTitle("leaderboard")}
   </button>
-  <button class={itemClass("my-stats")} aria-current={current("my-stats")} onclick={() => onnavigate("my-stats")}>
-    {routeTitle("my-stats")}
+  <button type="button" class={itemClass("my-stats")} aria-current={current("my-stats")} onclick={() => go("my-stats")}>
+    <NavIcon name="my-stats" /> {routeTitle("my-stats")}
   </button>
-  <button class={itemClass("uploader")} aria-current={current("uploader")} onclick={() => onnavigate("uploader")}>
-    {routeTitle("uploader")}
-    {#if watching}
-      <span class="badge">Watching</span>
-    {/if}
+  <button type="button" class={itemClass("uploader")} aria-current={current("uploader")} onclick={() => go("uploader")}>
+    <NavIcon name="uploader" /> {routeTitle("uploader")}
+    {#if watching}<span class="live-dot" title="Watching logs"></span>{/if}
   </button>
-  <button class={itemClass("events")} aria-current={current("events")} onclick={() => onnavigate("events")}>
-    {routeTitle("events")}
+  <button type="button" class={itemClass("events")} aria-current={current("events")} onclick={() => go("events")}>
+    <NavIcon name="events" /> {routeTitle("events")}
   </button>
-  <button class={itemClass("fleets")} aria-current={current("fleets")} onclick={() => onnavigate("fleets")}>
-    {routeTitle("fleets")}
+  <button type="button" class={itemClass("fleets")} aria-current={current("fleets")} onclick={() => go("fleets")}>
+    <NavIcon name="fleets" /> {routeTitle("fleets")}
   </button>
-  <button class={itemClass("uploads")} aria-current={current("uploads")} onclick={() => onnavigate("uploads")}>
-    {routeTitle("uploads")}
+  <button type="button" class={itemClass("uploads")} aria-current={current("uploads")} onclick={() => go("uploads")}>
+    <NavIcon name="uploads" /> {routeTitle("uploads")}
   </button>
-  <button class={itemClass("privacy")} aria-current={current("privacy")} onclick={() => onnavigate("privacy")}>
-    {routeTitle("privacy")}
+  <button type="button" class={itemClass("privacy")} aria-current={current("privacy")} onclick={() => go("privacy")}>
+    <NavIcon name="privacy" /> {routeTitle("privacy")}
   </button>
   {/if}
 
   <p class="section-label">App</p>
-  <button class={itemClass("settings")} aria-current={current("settings")} onclick={() => onnavigate("settings")}>
-    {routeTitle("settings")}
+  <button type="button" class={itemClass("settings")} aria-current={current("settings")} onclick={() => go("settings")}>
+    <NavIcon name="settings" /> {routeTitle("settings")}
     {#if updateReady}
       <span class="badge">Update</span>
     {/if}
