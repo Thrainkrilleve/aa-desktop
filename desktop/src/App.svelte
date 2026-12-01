@@ -39,13 +39,17 @@
   import Privacy from "./routes/Privacy.svelte";
   import IntelMap from "./routes/IntelMap.svelte";
   import LocalScan from "./routes/LocalScan.svelte";
+  import Debug from "./routes/Debug.svelte";
   import Servers from "./routes/Servers.svelte";
+  import PerfOverlay from "./shell/PerfOverlay.svelte";
   import Timers from "./routes/Timers.svelte";
   import SessionDetail from "./routes/SessionDetail.svelte";
   import Uploads from "./routes/Uploads.svelte";
   import Inspector, { type Selection } from "./shell/Inspector.svelte";
   import ModuleRail from "./shell/ModuleRail.svelte";
   import type { HudView } from "./lib/hud";
+  import { setPerfOverlay, subscribeOverlay } from "./lib/perf";
+  import { dismissTrouble, onViewDetails, subscribeTrouble, viewDetails, type Trouble } from "./lib/trouble";
   import AlertStrip from "./shell/AlertStrip.svelte";
   import FlyHud from "./shell/FlyHud.svelte";
   import TopBar from "./shell/TopBar.svelte";
@@ -79,6 +83,9 @@
   let restoreEpoch = 0;
   let watch = $state<WatchView | null>(null);
   let route = $state<Route>("dashboard");
+  let toast = $state<Trouble | null>(null);
+  let focusLog = $state<number | null>(null);
+  let showPerf = $state(false);
   let focusAlt = $state<IntelAlt | null>(null);
   let sound = $state<SoundPrefs | null>(null);
   let flyOnly = $state(typeof window !== "undefined" && new URLSearchParams(window.location.search).get("fly") === "1");
@@ -197,6 +204,20 @@
   });
 
   onMount(() => {
+    const stopTrouble = subscribeTrouble((item) => {
+      toast = item;
+    });
+    const stopOverlay = subscribeOverlay((enabled) => {
+      showPerf = enabled;
+    });
+    onViewDetails((logId) => {
+      focusLog = logId;
+      route = "debug";
+    });
+    void api.debugSettings().then((value) => {
+      showPerf = value.overlay;
+      setPerfOverlay(value.overlay);
+    }).catch(() => {});
     const media = window.matchMedia("(max-width: 1080px)");
     const applyWidth = () => {
       narrow = media.matches;
@@ -279,6 +300,8 @@
       unlistens = stops;
     });
     return () => {
+      stopTrouble();
+      stopOverlay();
       media.removeEventListener("change", applyWidth);
       window.removeEventListener("keydown", onKey);
       for (const stop of unlistens) {
@@ -799,6 +822,8 @@
       />
     {:else if route === "local"}
       <LocalScan alts={intelAlts} />
+    {:else if route === "debug"}
+      <Debug focusId={focusLog} />
     {:else if route === "timers"}
       <Timers />
     {:else if route === "uploader"}
@@ -849,6 +874,9 @@
         oncheckupdate={checkUpdate}
         oninstallupdate={installUpdate}
         ondiagnostics={copyDiagnostics}
+        ondebug={() => {
+          route = "debug";
+        }}
         ontestalert={testAlert}
         onchooselogs={chooseLogs}
         {sound}
@@ -862,6 +890,19 @@
       />
     {/if}
   </main>
+  {#if toast}
+    <aside class="toast" role="alert">
+      <p>{toast.title}</p>
+      <p class="muted">{toast.detail}</p>
+      <div class="row">
+        <button type="button" onclick={() => viewDetails(toast?.logId ?? null)}>View details</button>
+        <button type="button" onclick={dismissTrouble}>Dismiss</button>
+      </div>
+    </aside>
+  {/if}
+  {#if showPerf}
+    <PerfOverlay />
+  {/if}
   {#if inspectorOpen}
     <Inspector {selection} onclose={() => (inspectorOpen = false)} onsession={openSession} />
   {/if}

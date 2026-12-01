@@ -13,7 +13,8 @@ export type Route =
   | "settings"
   | "intel"
   | "local"
-  | "timers";
+  | "timers"
+  | "debug";
 
 export function routeTitle(route: Route): string {
   switch (route) {
@@ -46,5 +47,7 @@ export function routeTitle(route: Route): string {
       return "Local & D-Scan";
     case "timers":
       return "Timers";
+    case "debug":
+      return "Debug";
   }
 }

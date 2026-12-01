@@ -12,6 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
+use crate::clipboard;
+
 use crate::intel::IntelState;
 
 static WATCHING: AtomicBool = AtomicBool::new(false);
@@ -49,17 +51,46 @@ pub fn scan_parse(text: String) -> ScanView {
     view_of(&text)
 }
 
+/// One clipboard read for the Paste button. The text is not logged.
+#[tauri::command]
+pub fn scan_read_clipboard() -> Result<String, crate::intel::CmdError> {
+    clipboard::read_text().map_err(|message| crate::intel::CmdError { message })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchToggle {
+    pub enabled: bool,
+    pub error: Option<String>,
+}
+
 pub fn stop_watch() {
     WATCHING.store(false, Ordering::SeqCst);
 }
 
 #[tauri::command]
-pub fn scan_watch(app: AppHandle, enabled: bool) -> bool {
-    WATCHING.store(enabled, Ordering::SeqCst);
-    if enabled {
-        spawn_watch(app);
+pub fn scan_watch(app: AppHandle, enabled: bool) -> WatchToggle {
+    if !enabled {
+        WATCHING.store(false, Ordering::SeqCst);
+        return WatchToggle {
+            enabled: false,
+            error: None,
+        };
     }
-    enabled
+    if let Err(error) = clipboard::read_text() {
+        WATCHING.store(false, Ordering::SeqCst);
+        crate::debug_log::log_line(tracing::Level::ERROR, "scan", &error);
+        return WatchToggle {
+            enabled: false,
+            error: Some(error),
+        };
+    }
+    WATCHING.store(true, Ordering::SeqCst);
+    spawn_watch(app);
+    WatchToggle {
+        enabled: true,
+        error: None,
+    }
 }
 
 #[tauri::command]
@@ -153,12 +184,13 @@ fn spawn_watch(app: AppHandle) {
         return;
     }
     std::thread::spawn(move || {
-        let mut clipboard = arboard::Clipboard::new().ok();
         let mut previous = String::new();
         let mut primed = false;
+        let mut last_error = String::new();
         while WATCHING.load(Ordering::SeqCst) {
-            if let Some(board) = clipboard.as_mut() {
-                if let Ok(text) = board.get_text() {
+            match clipboard::read_text() {
+                Ok(text) => {
+                    last_error.clear();
                     if !primed {
                         previous = text;
                         primed = true;
@@ -167,6 +199,13 @@ fn spawn_watch(app: AppHandle) {
                         if !matches!(view_of(&text), ScanView::Unknown) {
                             let _ = app.emit("scan-capture", &view_of(&text));
                         }
+                    }
+                }
+                Err(error) => {
+                    if error != last_error {
+                        last_error.clone_from(&error);
+                        crate::debug_log::log_line(tracing::Level::ERROR, "scan", &error);
+                        let _ = app.emit("scan-fault", &error);
                     }
                 }
             }

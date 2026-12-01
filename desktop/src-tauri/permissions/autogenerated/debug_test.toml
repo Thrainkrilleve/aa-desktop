@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-debug-test"
+description = "Enables the debug_test command without any pre-configured scope."
+commands.allow = ["debug_test"]
+
+[[permission]]
+identifier = "deny-debug-test"
+description = "Denies the debug_test command without any pre-configured scope."
+commands.deny = ["debug_test"]

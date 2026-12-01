@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-debug-open-logs"
+description = "Enables the debug_open_logs command without any pre-configured scope."
+commands.allow = ["debug_open_logs"]
+
+[[permission]]
+identifier = "deny-debug-open-logs"
+description = "Denies the debug_open_logs command without any pre-configured scope."
+commands.deny = ["debug_open_logs"]

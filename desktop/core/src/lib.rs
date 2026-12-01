@@ -49,8 +49,8 @@ pub use app::{
     App, LauncherLinkView, LinkedCharacter, RuntimeConfig, ServerPreview, ServerView, SessionView,
 };
 pub use gamelog::RecentResult;
-pub use intel_hub::{default_log_root, AltView, IntelHealth, IntelHub, TickerRow};
-pub use keychain::{KeychainError, OsKeychain, RefreshTokenStore};
+pub use intel_hub::{default_log_root, AltView, IntelHealth, IntelHub, TickerRow, WatchReport};
+pub use keychain::{probe_os_keychain, KeychainError, OsKeychain, RefreshTokenStore};
 pub use local_intel::{
     assemble_pilots, interpret_affiliation, interpret_ids, interpret_names, limited_message,
     post_public, zkill_entity_url, PilotAffiliation, AFFILIATION_URL, IDS_URL, LOCAL_USER_AGENT,
@@ -66,6 +66,7 @@ pub use pilotstats::{
 };
 pub use portraits::{cached_portrait, portrait_url, portraits_data_url, store_portrait};
 pub use range::systems_in_range;
+pub use redact::redact;
 pub use route::{
     merge_bridges, parse_bridges, parse_esi_bridge_report, plan_avoiding, plan_route,
     remove_bridge, replace_esi_bridges, AnsiblexBridge, EsiBridgeReport, RouteHop, RouteMode,

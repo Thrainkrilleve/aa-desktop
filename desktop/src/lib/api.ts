@@ -1,4 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
+import { forwardClientLog } from "./client-log";
+import { noteIpc } from "./perf";
+import { reportError } from "./trouble";
 import type { SoundPrefs } from "./sound-prefs";
 
 export type ServerView = {
@@ -174,10 +177,16 @@ function message(error: unknown): string {
 }
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  noteIpc();
   try {
     return await invoke<T>(command, args);
   } catch (error) {
-    throw new Error(message(error));
+    const text = message(error);
+    if (command !== "debug_log") {
+      const logId = await forwardClientLog("error", "ipc", `${command}: ${text}`);
+      reportError(command, text, logId);
+    }
+    throw new Error(text);
   }
 }
 
@@ -240,14 +249,44 @@ export const api = {
   intelOpenDotlan: (systemId: number) => call<void>("intel_open_dotlan", { systemId }),
   intelWormholes: (edit?: WormholeEdit | null) => call<WormholeView>("intel_wormholes", { edit: edit ?? null }),
   scanParse: (text: string) => call<ScanCapture>("scan_parse", { text }),
-  scanWatch: (enabled: boolean) => call<boolean>("scan_watch", { enabled }),
+  scanReadClipboard: () => call<string>("scan_read_clipboard"),
+  scanWatch: (enabled: boolean) => call<WatchToggle>("scan_watch", { enabled }),
   scanResolve: (names: string[]) => call<LocalView>("scan_resolve", { names }),
   scanOpen: (kind: string, id: number) => call<void>("scan_open", { kind, id }),
   hudSetOpen: (open: boolean) => call<boolean>("hud_set_open", { open }),
   hudFocusMain: () => call<void>("hud_focus_main"),
   hudDismiss: () => call<void>("hud_dismiss"),
   hudPublish: (view: HudView) => call<void>("hud_publish", { view }),
+  debugSettings: () => call<DebugSettings>("debug_settings"),
+  debugSet: (debugMode: boolean, level: string, overlay: boolean) =>
+    call<DebugSettings>("debug_set", { debugMode, level, overlay }),
+  debugTail: () => call<DebugLine[]>("debug_tail"),
+  debugOpenLogs: () => call<void>("debug_open_logs"),
+  debugCopy: (renderer: string, gpu: string) => call<CopyBundle>("debug_copy", { renderer, gpu }),
+  debugExport: (renderer: string, gpu: string) => call<ExportBundle>("debug_export", { renderer, gpu }),
+  debugTest: (name: string) => call<SelfTest>("debug_test", { name }),
 };
+
+export type WatchToggle = { enabled: boolean; error: string | null };
+
+export type DebugSettings = {
+  debugMode: boolean;
+  level: string;
+  overlay: boolean;
+  logDir: string;
+};
+
+export type DebugLine = {
+  id: number;
+  at: string;
+  level: string;
+  module: string;
+  message: string;
+};
+
+export type CopyBundle = { text: string; error: string | null };
+export type ExportBundle = { path: string | null; error: string | null };
+export type SelfTest = { ok: boolean; detail: string };
 
 export type IntelHealth = {
   state: string;

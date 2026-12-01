@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-debug-copy"
+description = "Enables the debug_copy command without any pre-configured scope."
+commands.allow = ["debug_copy"]
+
+[[permission]]
+identifier = "deny-debug-copy"
+description = "Denies the debug_copy command without any pre-configured scope."
+commands.deny = ["debug_copy"]

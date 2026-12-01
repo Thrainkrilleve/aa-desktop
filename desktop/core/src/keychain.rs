@@ -322,6 +322,26 @@ fn valid_uuid(value: &str) -> bool {
     parsed.get_version_num() == 4 || parsed.get_version_num() == 7
 }
 
+impl std::fmt::Display for KeychainError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unavailable => write!(formatter, "the OS keychain is not available"),
+            Self::Failed(text) => write!(formatter, "{text}"),
+        }
+    }
+}
+
+/// Ask the OS keychain for a sentinel account. A missing entry means the
+/// keychain answered. The stored bytes are never returned.
+pub fn probe_os_keychain() -> Result<(), KeychainError> {
+    const PROBE: &str = "00000000-0000-4000-8000-000000000001";
+    let entry = entry(PROBE)?;
+    match entry.get_secret() {
+        Ok(_) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(map_error(error)),
+    }
+}
+
 fn map_error(error: keyring::Error) -> KeychainError {
     match error {
         keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_) => {

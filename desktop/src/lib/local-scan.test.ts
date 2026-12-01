@@ -69,7 +69,8 @@ test("Local and D-scan render duplicate rows and bracket marks", async () => {
         })),
         error: null,
       }),
-      scanWatch: async (enabled) => enabled,
+      scanReadClipboard: async () => navigator.clipboard.readText(),
+      scanWatch: async (enabled) => ({ enabled, error: null }),
       scanOpen: async () => {},
     };\n`,
   );

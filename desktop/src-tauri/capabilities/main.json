@@ -57,11 +57,20 @@
     "allow-intel-open-dotlan",
     "allow-intel-wormholes",
     "allow-scan-parse",
+    "allow-scan-read-clipboard",
     "allow-scan-watch",
     "allow-scan-resolve",
     "allow-scan-open",
     "allow-hud-set-open",
     "allow-hud-publish",
+    "allow-debug-settings",
+    "allow-debug-set",
+    "allow-debug-log",
+    "allow-debug-tail",
+    "allow-debug-open-logs",
+    "allow-debug-copy",
+    "allow-debug-export",
+    "allow-debug-test",
     "core:event:allow-listen"
   ]
 }

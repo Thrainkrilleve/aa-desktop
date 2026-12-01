@@ -9,10 +9,12 @@
   } from "../lib/api";
   import { eachKey } from "../lib/each-key";
   import { nextScanId, pushScan, type ScanEntry } from "../lib/scan-ui";
+  import { reportError } from "../lib/trouble";
 
   let { alts = [] }: { alts?: IntelAlt[] } = $props();
 
   let draft = $state("");
+  let box = $state<HTMLTextAreaElement | null>(null);
   let watching = $state(false);
   let note = $state("");
   let report = $state<DscanReport | null>(null);
@@ -22,13 +24,23 @@
   let snapshots = $state<Record<number, { report: DscanReport | null; pilots: PilotAffiliation[] }>>({});
 
   onMount(() => {
-    let stop = () => {};
+    const stops: Array<() => void> = [];
     void listen<ScanCapture>("scan-capture", (event) => {
       applyCapture(event.payload);
     }).then((unlisten) => {
-      stop = unlisten;
+      stops.push(unlisten);
     }).catch(() => {});
-    return () => stop();
+    void listen<string>("scan-fault", (event) => {
+      note = event.payload;
+      reportError("Clipboard watch", event.payload, null);
+    }).then((unlisten) => {
+      stops.push(unlisten);
+    }).catch(() => {});
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
   });
 
   type ScanCapture =
@@ -39,18 +51,31 @@
   async function pasteNow() {
     note = "";
     try {
-      draft = await navigator.clipboard.readText();
-    } catch {
-      note = "Clipboard is not available. Focus the box and press Ctrl+V.";
-      return;
+      const text = await api.scanReadClipboard();
+      if (!text.trim()) {
+        note = "The clipboard is empty.";
+        return;
+      }
+      draft = text;
+      await submit(text);
+    } catch (error) {
+      note = error instanceof Error ? error.message : "Clipboard read failed.";
     }
-    await submit(draft);
   }
 
   async function submit(text: string) {
+    const body = text.trim() ? text : (box?.value ?? draft);
+    if (!body.trim()) {
+      note = "Paste a D-scan or local list first.";
+      return;
+    }
     note = "";
-    const parsed = await api.scanParse(text);
-    applyCapture(parsed);
+    try {
+      const parsed = await api.scanParse(body);
+      applyCapture(parsed);
+    } catch (error) {
+      note = error instanceof Error ? error.message : "Analyze failed.";
+    }
   }
 
   function applyCapture(parsed: ScanCapture) {
@@ -118,10 +143,15 @@
   async function toggleWatch() {
     const next = !watching;
     try {
-      watching = await api.scanWatch(next);
-    } catch {
+      const status = await api.scanWatch(next);
+      watching = status.enabled;
+      note = status.error ?? "";
+      if (status.error) {
+        reportError("Clipboard watch", status.error, null);
+      }
+    } catch (error) {
       watching = false;
-      note = "Clipboard watch could not start.";
+      note = error instanceof Error ? error.message : "Clipboard watch could not start.";
     }
   }
 
@@ -135,8 +165,10 @@
     }
     // WebView2 often leaves clipboardData empty and inserts the text itself.
     setTimeout(() => {
-      if (draft.trim()) {
-        void submit(draft);
+      const live = box?.value ?? draft;
+      if (live.trim()) {
+        draft = live;
+        void submit(live);
       }
     }, 0);
   }
@@ -158,7 +190,7 @@
   <p class="muted">Paste an EVE D-scan or local list. Nothing is read from memory. Clipboard watch stays off until you turn it on.</p>
   <div class="row">
     <button type="button" class="primary" onclick={pasteNow}>Paste</button>
-    <button type="button" onclick={() => draft.trim() && submit(draft)}>Analyze</button>
+    <button type="button" onclick={() => submit(box?.value ?? draft)}>Analyze</button>
     <button type="button" class:current={watching} aria-pressed={watching} onclick={toggleWatch}>
       {watching ? "Clipboard watch on" : "Clipboard watch"}
     </button>
@@ -166,7 +198,7 @@
   {#if watching}
     <p class="muted">Watching the clipboard. Copy a D-scan or local list in EVE.</p>
   {/if}
-  <textarea rows="4" placeholder="Ctrl+V a D-scan or local list" bind:value={draft} onpaste={onPaste}></textarea>
+  <textarea rows="4" placeholder="Ctrl+V a D-scan or local list" bind:this={box} bind:value={draft} onpaste={onPaste}></textarea>
   {#if note}<p class="muted">{note}</p>{/if}
 
   {#if history.length > 0}

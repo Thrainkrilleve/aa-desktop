@@ -1,6 +1,6 @@
 [package]
 name = "aa-desktop"
-version = "0.8.0"
+version = "0.8.1"
 description = "AA Desktop shell"
 edition = "2021"
 publish = false
@@ -32,3 +32,8 @@ notify = "6"
 notify-rust = "4"
 url = "2"
 uuid = { version = "1", features = ["serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = "0.3"
+zip = { version = "2", default-features = false, features = ["deflate"] }

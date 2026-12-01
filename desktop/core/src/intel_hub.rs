@@ -29,6 +29,19 @@ pub struct IntelHealth {
     pub detail: String,
 }
 
+/// Watcher facts for the local debug bundle. Paths stay on this computer.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchReport {
+    pub watching: bool,
+    pub folder: Option<String>,
+    pub watched_dirs: Vec<String>,
+    pub channels: u32,
+    pub parsed_lines: u64,
+    pub errors: u32,
+    pub detail: String,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AltView {
@@ -196,6 +209,35 @@ impl IntelHub {
             } else {
                 "Watching local and intel logs".to_string()
             },
+        }
+    }
+
+    pub fn watch_report(&self) -> WatchReport {
+        let health = self.health();
+        let mut watched_dirs = Vec::new();
+        if let Some(root) = &self.folder {
+            for child in ["Chatlogs", "Gamelogs"] {
+                let path = root.join(child);
+                if path.is_dir() {
+                    watched_dirs.push(path.display().to_string());
+                }
+            }
+            if watched_dirs.is_empty() && root.is_dir() {
+                watched_dirs.push(root.display().to_string());
+            }
+        }
+        WatchReport {
+            watching: self.watching,
+            folder: self.folder.as_ref().map(|path| path.display().to_string()),
+            watched_dirs,
+            channels: self.channels,
+            parsed_lines: self
+                .progress
+                .values()
+                .map(|cursor| cursor.lines as u64)
+                .sum(),
+            errors: self.errors,
+            detail: health.detail,
         }
     }
 
