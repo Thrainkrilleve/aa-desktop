@@ -168,6 +168,12 @@ impl IntelHub {
         let Some(system) = self.map.get_id(system_id) else {
             return;
         };
+        if !crate::local_chat::accept_listener(
+            name,
+            self.ids_by_name.contains_key(&name.trim().to_lowercase()),
+        ) {
+            return;
+        }
         let key = name.trim().to_lowercase();
         let alt = self.alts.entry(key).or_insert_with(|| Alt {
             name: name.trim().to_string(),
@@ -253,7 +259,10 @@ impl IntelHub {
             .alts
             .values()
             .map(|alt| {
-                let located = alt.system_id.is_some();
+                let online = alt
+                    .updated_at
+                    .is_some_and(|at| now.saturating_sub(at) < 20 * 60);
+                let located = online && alt.system_id.is_some();
                 let hostile_jumps = if located {
                     self.nearest_hostile(alt.system_id)
                 } else {
@@ -270,9 +279,6 @@ impl IntelHub {
                         _ => None,
                     }
                 };
-                let online = alt
-                    .updated_at
-                    .is_some_and(|at| now.saturating_sub(at) < 20 * 60);
                 AltView {
                     name: alt.name.clone(),
                     character_id: alt
@@ -510,7 +516,10 @@ impl IntelHub {
     }
 
     fn note_listener(&mut self, name: &str) {
-        let key = name.to_lowercase();
+        let key = name.trim().to_lowercase();
+        if !crate::local_chat::accept_listener(name, self.ids_by_name.contains_key(&key)) {
+            return;
+        }
         let id = self.ids_by_name.get(&key).copied();
         self.alts.entry(key).or_insert_with(|| Alt {
             name: name.to_string(),
@@ -926,5 +935,29 @@ mod tests {
         assert!(!other.safe);
         assert!(other.hostile_jumps.is_none());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn junk_listeners_are_dropped_and_a_stale_alt_has_no_distance() {
+        let mut hub = IntelHub::new();
+        hub.note_listener("info");
+        hub.note_listener("local");
+        assert!(hub.alts().is_empty());
+        hub.note_character_id("Rex", 91234567);
+        hub.note_listener("Rex");
+        assert!(hub.alts().iter().any(|alt| alt.name == "Rex"));
+        hub.note_listener("Example Pilot");
+        hub.note_system("Example Pilot", "Jita");
+        hub.alts.get_mut("example pilot").unwrap().updated_at = Some(1);
+        let stale = hub
+            .alts()
+            .into_iter()
+            .find(|alt| alt.name == "Example Pilot")
+            .unwrap();
+        assert!(!stale.online);
+        assert!(!stale.located);
+        assert!(stale.hostile_jumps.is_none());
+        assert!(stale.from_you.is_none());
+        assert!(stale.jumps.is_none());
     }
 }

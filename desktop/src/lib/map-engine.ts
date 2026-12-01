@@ -290,6 +290,7 @@ export type StarScene = {
   segments: StarSegment[];
   labels: StarLabel[];
   rangeCount: number;
+  rangeAnchor: { x: number; y: number; text: string } | null;
 };
 
 export type SceneInput = {
@@ -312,7 +313,8 @@ export type SceneInput = {
   jumps: JumpStat[];
   sov: SovStat[];
   ticker: TrailRow[];
-  alts: { systemId: number | null }[];
+  alts: { systemId: number | null; active?: boolean; online?: boolean }[];
+  focusSystemId?: number | null;
   rangeLy: number;
   now: number;
   width: number;
@@ -420,15 +422,18 @@ export function buildStarScene(input: SceneInput): StarScene {
       ring(segments, system.x, system.y, 0.012, [0.94, 0.27, 0.27, alpha]);
     }
   }
-  const selected = input.selectedId === null ? undefined : byId.get(input.selectedId);
+  const focused = input.focusSystemId == null ? undefined : byId.get(input.focusSystemId);
   let rangeCount = 0;
-  if (selected && input.rangeLy > 0) {
-    const radius = ringRadius(selected, input.systems, input.rangeLy);
-    const inside = new Set(idsInRange(selected, input.systems, input.rangeLy));
+  let rangeAnchor: StarScene["rangeAnchor"] = null;
+  const rangeOrigin = focused;
+  if (rangeOrigin && input.rangeLy > 0) {
+    const radius = ringRadius(rangeOrigin, input.systems, input.rangeLy);
+    const inside = new Set(idsInRange(rangeOrigin, input.systems, input.rangeLy));
     rangeCount = inside.size;
     if (radius) {
-      ring(segments, selected.x, selected.y, radius, [0.22, 0.74, 0.97, 0.55]);
+      ring(segments, rangeOrigin.x, rangeOrigin.y, radius, [0.22, 0.74, 0.97, 0.55]);
     }
+    rangeAnchor = { x: rangeOrigin.x, y: rangeOrigin.y, text: `${input.rangeLy} LY` };
     for (const id of inside) {
       const system = byId.get(id);
       if (!system || !inRegion(system, input.region)) continue;
@@ -447,12 +452,6 @@ export function buildStarScene(input: SceneInput): StarScene {
       color: faded,
       size: hit || system.id === input.selectedId ? 3.2 : 1.6,
     });
-  }
-  for (const alt of input.alts) {
-    if (alt.systemId === null) continue;
-    const system = byId.get(alt.systemId);
-    if (!system) continue;
-    ring(segments, system.x, system.y, 0.014, [0.22, 0.74, 0.97, 0.9]);
   }
   const labels: StarLabel[] = [];
   const grid = new Set<string>();
@@ -490,6 +489,7 @@ export function buildStarScene(input: SceneInput): StarScene {
     segments,
     labels,
     rangeCount,
+    rangeAnchor,
   };
 }
 
@@ -748,6 +748,12 @@ export function paintLabels(ctx: CanvasRenderingContext2D, scene: StarScene) {
     ctx.fillStyle = label.region ? "#9AABBE" : "#E7EDF5";
     ctx.font = label.region ? "12px Segoe UI, sans-serif" : "11px Segoe UI, sans-serif";
     ctx.fillText(label.text, x + (label.region ? 0 : 5), y + (label.region ? 0 : -6));
+  }
+  if (scene.rangeAnchor) {
+    const [x, y] = project(scene.camera, scene.rangeAnchor.x, scene.rangeAnchor.y, scene.width, scene.height);
+    ctx.fillStyle = "#7DD3FC";
+    ctx.font = "12px Segoe UI, sans-serif";
+    ctx.fillText(scene.rangeAnchor.text, x + 8, y - 22);
   }
 }
 

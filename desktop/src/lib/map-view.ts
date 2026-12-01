@@ -36,6 +36,41 @@ export function focusScale(fitScale: number): number {
   return fit * 10;
 }
 
+/** Camera whose center is the world point, at a fixed scale. */
+export function centeredCamera(x: number, y: number, scale: number): Camera {
+  return { x, y, scale };
+}
+
+export type ChipPoint = {
+  name: string;
+  worldX: number;
+  worldY: number;
+  active: boolean;
+  system: string;
+  characterId: number | null;
+};
+
+export type MapChip = ChipPoint & { x: number; y: number };
+
+/** Screen-space chips above the system point so they do not cover its label. */
+export function placeChips(points: ChipPoint[], camera: Camera, width: number, height: number): MapChip[] {
+  const placed: MapChip[] = [];
+  const ordered = points.slice().sort((left, right) => Number(right.active) - Number(left.active));
+  for (const point of ordered) {
+    const [sx, sy] = project(camera, point.worldX, point.worldY, width, height);
+    let y = sy - (point.active ? 28 : 16);
+    const x = sx;
+    for (const other of placed) {
+      const gap = point.active || other.active ? 40 : 20;
+      if (Math.hypot(other.x - x, other.y - y) < gap) {
+        y = other.y - gap;
+      }
+    }
+    placed.push({ ...point, x, y });
+  }
+  return placed;
+}
+
 export function showSystemNames(scale: number, fitScale: number): boolean {
   const fit = fitScale > 0 && Number.isFinite(fitScale) ? fitScale : 1;
   return scale >= fit * 4;

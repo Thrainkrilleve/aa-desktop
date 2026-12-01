@@ -5,9 +5,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   bandClass,
+  centeredCamera,
   fitCamera,
   limitsForFit,
   panBy,
+  placeChips,
   project,
   suggestSystems,
   zoomAt,
@@ -29,6 +31,31 @@ test("wheel zoom stays centered on the cursor", () => {
   assert.ok(Math.abs(before[0] - after[0]) < 1e-9);
   assert.ok(Math.abs(before[1] - after[1]) < 1e-9);
   assert.equal(next.scale, 4);
+});
+
+test("a focused system sits at the screen center", () => {
+  const camera = centeredCamera(12.5, -3, 40);
+  const [x, y] = project(camera, 12.5, -3, 800, 500);
+  assert.equal(x, 400);
+  assert.equal(y, 250);
+});
+
+test("character chips sit above the system label and do not stack on each other", () => {
+  const camera = centeredCamera(1, 1, 10);
+  const chips = placeChips(
+    [
+      { name: "Example Pilot", worldX: 1, worldY: 1, active: true, system: "Jita", characterId: 1 },
+      { name: "Other Pilot", worldX: 1, worldY: 1, active: false, system: "Jita", characterId: 2 },
+    ],
+    camera,
+    200,
+    100,
+  );
+  const [, labelY] = project(camera, 1, 1, 200, 100);
+  assert.equal(chips.length, 2);
+  assert.ok(chips.every((chip) => chip.y < labelY - 8));
+  assert.ok(Math.hypot(chips[0].x - chips[1].x, chips[0].y - chips[1].y) >= 20);
+  assert.equal(chips.find((chip) => chip.active)?.name, "Example Pilot");
 });
 
 test("dragging the pointer pans the chart", () => {

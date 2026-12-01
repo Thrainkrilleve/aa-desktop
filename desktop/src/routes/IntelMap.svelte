@@ -36,12 +36,15 @@
     type OverlayMode,
   } from "../lib/map-engine";
   import { eachKey, tickerKey } from "../lib/each-key";
+  import { reportError } from "../lib/trouble";
   import {
     bandClass,
     bandColor,
     clampScale,
     fitCamera,
+    centeredCamera,
     focusScale,
+    placeChips,
     limitsForFit,
     panBy,
     project,
@@ -82,6 +85,9 @@
   let query = $state("");
   let region = $state("All New Eden");
   let follow = $state(false);
+  let followedName = $state("");
+  let focusNote = $state("");
+  let chipPortraits = $state<Record<string, boolean>>({});
   let showGates = $state(true);
   let showHostiles = $state(true);
   let showBridges = $state(true);
@@ -221,7 +227,7 @@
     if (!follow || !chart) {
       return;
     }
-    const alt = alts.find((item) => item.systemId !== null);
+    const alt = alts.find((item) => item.name === followedName) ?? alts.find((item) => item.active);
     const id = alt?.systemId ?? 0;
     if (!id || id === followedId) {
       return;
@@ -229,7 +235,7 @@
     followedId = id;
     const system = chart.systems.find((item) => item.id === id);
     if (system) {
-      aim({ x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) });
+      glide(centeredCamera(system.x, system.y, clampScale(focusScale(fitScale), limits)));
     }
   });
 
@@ -292,6 +298,8 @@
     overlay;
     rows;
     alts;
+    followedId;
+    focusNote;
     kills;
     overlayRows;
     rangeLy;
@@ -356,6 +364,34 @@
     camera = next;
   }
 
+  function glide(next: Camera) {
+    targetCamera = next;
+    kick();
+  }
+
+  function focusCharacter(alt: IntelAlt | null) {
+    if (!alt || !alt.systemId || !chart) {
+      focusNote = "Location unknown";
+      followedId = 0;
+      reportError("Location unknown", "That character has no system yet.", null);
+      return;
+    }
+    const system = chart.systems.find((item) => item.id === alt.systemId);
+    if (!system) {
+      focusNote = "Location unknown";
+      followedId = 0;
+      reportError("Location unknown", "That character has no system yet.", null);
+      return;
+    }
+    focusNote = "";
+    follow = true;
+    followedName = alt.name;
+    followedId = system.id;
+    region = "All New Eden";
+    viewMode = "cluster";
+    glide(centeredCamera(system.x, system.y, clampScale(focusScale(fitScale), limits)));
+  }
+
   function kick() {
     if (anim) {
       return;
@@ -377,20 +413,19 @@
     onroute?.(next);
   });
 
-  let focusedAltId = 0;
+  let focusedToken = "";
 
   $effect(() => {
-    const id = focusRequest?.systemId ?? 0;
-    if (!id || !chart || id === focusedAltId) {
+    const request = focusRequest;
+    if (!request || !chart) {
       return;
     }
-    focusedAltId = id;
-    const system = chart.systems.find((item) => item.id === id);
-    if (system) {
-      region = "All New Eden";
-      viewMode = "cluster";
-      aim({ x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) });
+    const token = `${request.name}:${request.systemId ?? 0}`;
+    if (token === focusedToken) {
+      return;
     }
+    focusedToken = token;
+    focusCharacter(request);
   });
 
   $effect(() => {
@@ -407,15 +442,43 @@
   }
 
   function focusAlt() {
-    const alt = alts.find((item) => item.systemId !== null);
-    const system = chart?.systems.find((item) => item.id === alt?.systemId);
-    if (!system) {
-      return;
-    }
-    follow = true;
-    followedId = system.id;
-    aim({ x: system.x, y: system.y, scale: clampScale(focusScale(fitScale), limits) });
+    const alt = alts.find((item) => item.active) ?? alts[0] ?? null;
+    focusCharacter(alt);
   }
+
+  function chipInitials(name: string): string {
+    return name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part.slice(0, 1))
+      .join("")
+      .toUpperCase();
+  }
+
+  const chips = $derived.by(() => {
+    if (!chart || viewMode !== "cluster") {
+      return [];
+    }
+    const points = [];
+    for (const alt of alts) {
+      if (alt.online === false || !alt.systemId) {
+        continue;
+      }
+      const system = chart.systems.find((item) => item.id === alt.systemId);
+      if (!system) {
+        continue;
+      }
+      points.push({
+        name: alt.name,
+        worldX: system.x,
+        worldY: system.y,
+        active: alt.active === true || alt.name === followedName,
+        system: system.name,
+        characterId: alt.characterId,
+      });
+    }
+    return placeChips(points, camera, cssWidth || 900, cssHeight || 460);
+  });
 
   function applyCanvasSize() {
     if (!canvas || !stage) {
@@ -468,6 +531,9 @@
     moved += Math.abs(dx) + Math.abs(dy);
     lastX = x;
     lastY = y;
+    if (dx !== 0 || dy !== 0) {
+      follow = false;
+    }
     targetCamera = panBy(targetCamera, dx, dy);
     camera = targetCamera;
   }
@@ -646,6 +712,9 @@
       sov: (overlayRows?.sovereignty ?? []).map((row) => ({ systemId: row.systemId, hue: row.hue })),
       ticker: rows.map((row) => ({ system: row.system, at: row.at, clear: row.clear })),
       alts,
+      focusSystemId: focusNote
+        ? null
+        : followedId || alts.find((alt) => alt.active && alt.online !== false && alt.systemId)?.systemId || null,
       rangeLy,
       now: Date.now() / 1000,
       width: cssWidth,
@@ -876,6 +945,34 @@
     oncontextmenu={openMenu}>
   <canvas bind:this={glCanvas} class="star-map" class:hidden={backend !== "webgl" || viewMode !== "cluster"}></canvas>
   <canvas bind:this={canvas} class="star-map" class:labels={backend === "webgl"} class:hidden={viewMode !== "cluster"}></canvas>
+  {#if viewMode === "cluster"}
+    {#each chips as chip, index (eachKey(chip.name, index))}
+      <button
+        type="button"
+        class="map-chip"
+        class:active={chip.active}
+        style={`left:${chip.x}px;top:${chip.y}px`}
+        title={`${chip.name} · ${chip.system}`}
+        onclick={() => focusCharacter(alts.find((alt) => alt.name === chip.name) ?? null)}
+      >
+        {#if chip.characterId && !chipPortraits[chip.name]}
+          <img
+            src={`https://images.evetech.net/characters/${chip.characterId}/portrait?size=64`}
+            alt=""
+            width="32"
+            height="32"
+            onerror={() => (chipPortraits = { ...chipPortraits, [chip.name]: true })}
+          />
+        {:else}
+          <span>{chipInitials(chip.name)}</span>
+        {/if}
+        <span class="chip-name">{chip.name}</span>
+      </button>
+    {/each}
+  {/if}
+  {#if focusNote}
+    <p class="map-toast" role="status">{focusNote}</p>
+  {/if}
   {#if viewMode === "region" && schematic}
     <svg class="schematic" viewBox={schematicBox(schematic.cards)}>
       {#each schematic.links as link, index (eachKey(`${link.fromId}-${link.toId}`, index))}

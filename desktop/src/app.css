@@ -534,6 +534,71 @@ label {
   touch-action: none;
 }
 
+.map-chip {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, -100%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--hairline);
+  background: var(--raised);
+  color: var(--muted);
+  border-radius: 99px;
+  padding: 2px;
+  font-size: 11px;
+}
+
+.map-chip img,
+.map-chip span:first-child {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+}
+
+.map-chip.active {
+  color: var(--text);
+  border-color: var(--accent);
+  padding: 3px 8px 3px 3px;
+  animation: chip-pulse 1.6s ease-out infinite;
+}
+
+.map-chip.active img,
+.map-chip.active span:first-child {
+  width: 28px;
+  height: 28px;
+}
+
+.map-chip:not(.active) .chip-name {
+  display: none;
+}
+
+.map-chip:not(.active):hover .chip-name,
+.map-chip:not(.active):focus-visible .chip-name {
+  display: inline;
+}
+
+.map-toast {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--warn);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+@keyframes chip-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); }
+  100% { box-shadow: 0 0 0 10px transparent; }
+}
+
 .float-bar {
   position: absolute;
   z-index: 4;
@@ -736,13 +801,34 @@ label {
   border-radius: 8px;
 }
 
-.alt-status {
-  margin-left: auto;
+.alt-line {
+  min-width: 0;
+  flex: 1;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.1rem;
-  font: 0.75rem "Segoe UI", sans-serif;
+  gap: 0.35rem;
+  align-items: baseline;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.alt-line .web-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alt .status {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 0.75rem;
+}
+
+.offline-alts {
+  margin-top: 0.4rem;
+}
+
+.alt.offline {
+  color: var(--muted);
+  cursor: default;
 }
 
 .status.hostile { color: #ef4444; }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { IntelAlt, LauncherLink, ModuleView, ServerView, SessionView, WatchView } from "../lib/api";
   import { api } from "../lib/api";
-  import { altBadges } from "../lib/alt-status";
+  import { altPill, splitAlts } from "../lib/alt-status";
   import { eachKey } from "../lib/each-key";
   import { followNav } from "../lib/navigate";
   import NavIcon from "./NavIcon.svelte";
@@ -49,6 +49,7 @@
   let portraits = $state<Record<string, string>>({});
   let portraitFailed = $state<Record<string, boolean>>({});
   const canAdmin = $derived(Boolean(session?.signedIn && (session.isStaff || session.isSuperuser)));
+  const grouped = $derived(splitAlts(alts, Math.floor(Date.now() / 1000)));
 
   const webOnly = $derived(
     links.filter((link) => {
@@ -225,11 +226,12 @@
 
   <div class="online-alts">
     <p class="section-label">Online Alts</p>
-    {#if alts.length === 0}
-      <p class="web-note">No alts in local yet.</p>
+    {#if grouped.online.length === 0}
+      <p class="web-note">No alts online in the last 20 minutes.</p>
     {:else}
-      {#each alts as alt, index (eachKey(alt.name, index))}
-        <button type="button" class="alt" class:active-alt={alt.active} onclick={() => onfocusalt?.(alt)} title={age(alt.updatedAt)}>
+      {#each grouped.online as alt, index (eachKey(alt.name, index))}
+        {@const pill = altPill(alt)}
+        <button type="button" class="alt" class:active-alt={alt.active} onclick={() => onfocusalt?.(alt)}>
           {#if portraitId(alt) && !portraitFailed[alt.name]}
             <img
               class="portrait"
@@ -243,17 +245,23 @@
           {:else}
             <span class="portrait initials" class:online={alt.online}>{initials(alt.name)}</span>
           {/if}
-          <span>
-            <span class="alt-name">{alt.name}{#if alt.active} <span class="badge">Active</span>{/if}</span>
-            <span class="web-note">{alt.located === false ? "unknown" : alt.systemName || "unknown"}{alt.ship ? ` · ${alt.ship}` : ""} · {age(alt.updatedAt)}</span>
+          <span class="alt-line">
+            <span class="alt-name">{alt.name}</span>
+            <span class="web-note">{alt.located === false ? "unknown" : alt.systemName || "unknown"} · {age(alt.updatedAt)}</span>
           </span>
-          <span class="alt-status">
-            {#each altBadges(alt) as badge, index (eachKey(badge, index))}
-              <span class="status" class:hostile={badge.startsWith("Hostile") || badge.endsWith("hostile")} class:you={badge === "You"} class:unknown={badge === "Unknown"} title={badge.endsWith("hostile") || badge.startsWith("Hostile") ? "Jumps to the nearest recent hostile report" : "Distance from the active character"}>{badge}</span>
-            {/each}
-          </span>
+          {#if pill}
+            <span class="status" class:hostile={pill.startsWith("Hostile") || pill.endsWith("hostile")} class:you={pill === "Active" || pill === "Here"} class:unknown={pill === "Unknown"}>{pill}</span>
+          {/if}
         </button>
       {/each}
+    {/if}
+    {#if grouped.offline.length > 0}
+      <details class="offline-alts">
+        <summary>Offline ({grouped.offline.length})</summary>
+        {#each grouped.offline as alt, index (eachKey(alt.name, index))}
+          <p class="alt offline">{alt.name}</p>
+        {/each}
+      </details>
     {/if}
   </div>
 
